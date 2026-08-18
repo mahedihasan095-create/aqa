@@ -14,7 +14,15 @@ const App: React.FC = () => {
   const [results, setResults] = useState<Result[]>([]);
   const [subjects, setSubjects] = useState<Record<string, string[]>>({});
   const [notices, setNotices] = useState<Notice[]>([]);
-  const [darkMode, setDarkMode] = useState<boolean>(false);
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('school_dark_mode');
+      if (saved !== null) return JSON.parse(saved) === true;
+      return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    } catch {
+      return false;
+    }
+  });
   const [isDataInitialized, setIsDataInitialized] = useState<boolean>(false);
   const [principalSignature, setPrincipalSignature] = useState<string>('');
   const [schoolLogo, setSchoolLogo] = useState<string>('');
@@ -263,16 +271,20 @@ const App: React.FC = () => {
     });
 
     trackVisit();
-    const savedDarkMode = localStorage.getItem('school_dark_mode');
-    if (savedDarkMode) setDarkMode(JSON.parse(savedDarkMode) === true);
-
     return () => subscription.unsubscribe();
   }, []);
 
   useEffect(() => {
-    if (darkMode) document.documentElement.classList.add('dark');
-    else document.documentElement.classList.remove('dark');
-    localStorage.setItem('school_dark_mode', JSON.stringify(darkMode));
+    if (darkMode) {
+      document.documentElement.classList.add('dark');
+      document.body.classList.add('dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+      document.body.classList.remove('dark');
+    }
+    try {
+      localStorage.setItem('school_dark_mode', JSON.stringify(darkMode));
+    } catch (e) {}
   }, [darkMode]);
 
   const handleLogin = async (e: React.FormEvent) => {
