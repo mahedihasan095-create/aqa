@@ -10,6 +10,8 @@ interface NavbarProps {
   isTeacherAuthenticated?: boolean;
   onLogout?: () => void;
   logo?: string;
+  onInstallApp?: () => void;
+  canInstall?: boolean;
 }
 
 const DefaultLogo = () => (
@@ -49,7 +51,7 @@ const DefaultLogo = () => (
   </svg>
 );
 
-const Navbar: React.FC<NavbarProps> = ({ currentView, setView, darkMode, setDarkMode, isTeacherAuthenticated, onLogout, logo }) => {
+const Navbar: React.FC<NavbarProps> = ({ currentView, setView, darkMode, setDarkMode, isTeacherAuthenticated, onLogout, logo, onInstallApp, canInstall }) => {
   return (
     <nav className="bg-gradient-to-r from-indigo-700 to-indigo-900 dark:from-gray-900 dark:to-indigo-950 text-white shadow-2xl no-print sticky top-0 z-[100] backdrop-blur-md">
       <div className="container mx-auto px-4">
@@ -68,7 +70,18 @@ const Navbar: React.FC<NavbarProps> = ({ currentView, setView, darkMode, setDark
             </div>
           </div>
           
-          <div className="flex items-center space-x-1 sm:space-x-3">
+          <div className="flex items-center space-x-1 sm:space-x-2.5">
+            {canInstall && onInstallApp && (
+              <button
+                onClick={onInstallApp}
+                className="p-2 sm:px-3.5 sm:py-2 bg-amber-400 hover:bg-amber-300 text-indigo-950 rounded-xl transition-all font-black text-xs flex items-center gap-1.5 shadow-lg shadow-amber-400/20 active:scale-95 animate-pulse"
+                title="মোবাইল অ্যাপ ইন্সটল করুন"
+              >
+                <i className="fas fa-mobile-screen-button text-sm"></i>
+                <span className="hidden md:inline">অ্যাপ ইন্সটল</span>
+              </button>
+            )}
+
             <button
               onClick={() => setDarkMode(!darkMode)}
               className="p-2.5 rounded-xl hover:bg-white/10 transition-colors"

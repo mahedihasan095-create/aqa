@@ -2,6 +2,8 @@
 import React, { useState, useRef, useMemo, useEffect } from 'react';
 import { Student, Result, TeacherSubView, SubjectMarks, Notice } from '../types';
 import * as XLSX from 'xlsx';
+import FinanceManager from './FinanceManager';
+
 
 interface TeacherPanelProps {
   students: Student[];
@@ -91,8 +93,29 @@ const TeacherPanel: React.FC<TeacherPanelProps> = ({
       .sort((a, b) => b.year.localeCompare(a.year) || a.class.localeCompare(b.class));
   }, [results, students]);
 
-  const bnToEn = (str: string) => str.replace(/[০-৯]/g, d => "০১২৩৪৫৬৭৮৯".indexOf(d).toString());
-  const enToBn = (str: string) => str.replace(/[0-9]/g, d => "০১২৩৪৫৬৭৮৯"[parseInt(d)]);
+  const bnToEn = (str: string) => (str || '').toString().replace(/[০-৯]/g, d => "০১২৩৪৫৬৭৮৯".indexOf(d).toString());
+  const enToBn = (str: string) => (str || '').toString().replace(/[0-9]/g, d => "০১২৩৪৫৬৭৮৯"[parseInt(d, 10)]);
+
+  const matchRollNumber = (stRoll: string, queryRoll: string): boolean => {
+    if (!queryRoll || !queryRoll.trim()) return true;
+    if (!stRoll) return false;
+    const rawSt = stRoll.trim();
+    const rawQ = queryRoll.trim();
+
+    const enSt = bnToEn(rawSt);
+    const enQ = bnToEn(rawQ);
+
+    const numSt = parseInt(enSt, 10);
+    const numQ = parseInt(enQ, 10);
+
+    if (!isNaN(numSt) && !isNaN(numQ)) {
+      return numSt === numQ;
+    }
+
+    const lowerSt = enSt.toLowerCase();
+    const lowerQ = enQ.toLowerCase();
+    return lowerSt === lowerQ || lowerSt.includes(lowerQ);
+  };
 
   const entryList = useMemo(() => {
     const classStudents = students.filter(s => 
@@ -593,7 +616,11 @@ const TeacherPanel: React.FC<TeacherPanelProps> = ({
 
   const filteredStudents = useMemo(() => {
     return students.filter(s => {
-      const matchesSearch = s.name.toLowerCase().includes(studentSearch.toLowerCase()) || s.roll.includes(studentSearch);
+      const q = studentSearch.trim().toLowerCase();
+      const matchesSearch = !q || 
+        s.name.toLowerCase().includes(q) || 
+        matchRollNumber(s.roll, q) || 
+        bnToEn(s.mobile).includes(bnToEn(q));
       const matchesClass = studentFilterClass === 'সব' || s.studentClass.trim() === studentFilterClass.trim();
       const matchesYear = studentFilterYear === 'সব' || s.year.trim() === studentFilterYear.trim();
       return matchesSearch && matchesClass && matchesYear;
@@ -705,6 +732,7 @@ const TeacherPanel: React.FC<TeacherPanelProps> = ({
             { id: 'ENROLL', label: 'ভর্তি ফরম', icon: 'fa-user-plus' },
             { id: 'RESULT_ENTRY', label: 'নম্বর এন্ট্রি', icon: 'fa-file-signature' },
             { id: 'MANAGE_RESULTS', label: 'রেজাল্ট ম্যানেজ', icon: 'fa-tasks' },
+            { id: 'FINANCE', label: 'আয়-ব্যয় হিসাব', icon: 'fa-calculator' },
             { id: 'NOTICES', label: 'নোটিশ', icon: 'fa-bullhorn' },
             { id: 'SETTINGS', label: 'সেটিংস', icon: 'fa-cog' },
           ].map(tab => (
@@ -1361,6 +1389,16 @@ const TeacherPanel: React.FC<TeacherPanelProps> = ({
              </div>
           </div>
         </div>
+      )}
+
+      {/* View: Finance Management */}
+      {activeSubView === 'FINANCE' && (
+        <FinanceManager
+          students={students}
+          schoolLogo={schoolLogo}
+          principalSignature={principalSignature}
+          currentPassword={currentPassword}
+        />
       )}
 
       {/* Edit Student Modal */}

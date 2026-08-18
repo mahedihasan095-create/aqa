@@ -7,9 +7,11 @@ interface DashboardProps {
   studentCount: number;
   notices: Notice[];
   slideshowImages?: {url: string, title: string}[];
+  onInstallApp?: () => void;
+  canInstall?: boolean;
 }
 
-const Dashboard: React.FC<DashboardProps> = ({ setView, studentCount, notices, slideshowImages = [] }) => {
+const Dashboard: React.FC<DashboardProps> = ({ setView, studentCount, notices, slideshowImages = [], onInstallApp, canInstall }) => {
   const [selectedNotice, setSelectedNotice] = useState<Notice | null>(null);
   const [currentSlide, setCurrentSlide] = useState(0);
 
@@ -155,13 +157,13 @@ const Dashboard: React.FC<DashboardProps> = ({ setView, studentCount, notices, s
         </div>
       </div>
 
-      {/* Action Cards - Side by Side */}
-      <div className="grid grid-cols-2 gap-3">
+      {/* Action Cards */}
+      <div className={`grid gap-3 ${canInstall && onInstallApp ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-2'}`}>
         <div 
           onClick={() => setView('TEACHER_DASHBOARD')}
-          className="group cursor-pointer bg-white dark:bg-gray-800 p-3 md:p-4 rounded-[20px] shadow-sm transition-all flex items-center gap-3"
+          className="group cursor-pointer bg-white dark:bg-gray-800 p-3 md:p-4 rounded-[20px] shadow-sm transition-all flex items-center gap-3 border border-gray-100 dark:border-gray-700/50 hover:border-indigo-500/30"
         >
-          <div className="bg-indigo-50 dark:bg-indigo-900/40 w-10 h-10 rounded-lg flex items-center justify-center group-hover:bg-indigo-600 transition-colors">
+          <div className="bg-indigo-50 dark:bg-indigo-900/40 w-10 h-10 rounded-lg flex items-center justify-center group-hover:bg-indigo-600 transition-colors shrink-0">
             <i className="fas fa-chalkboard-teacher text-sm text-indigo-600 dark:text-indigo-400 group-hover:text-white"></i>
           </div>
           <div>
@@ -172,16 +174,34 @@ const Dashboard: React.FC<DashboardProps> = ({ setView, studentCount, notices, s
 
         <div 
           onClick={() => setView('STUDENT_PORTAL')}
-          className="group cursor-pointer bg-white dark:bg-gray-800 p-3 md:p-4 rounded-[20px] shadow-sm transition-all flex items-center gap-3"
+          className="group cursor-pointer bg-white dark:bg-gray-800 p-3 md:p-4 rounded-[20px] shadow-sm transition-all flex items-center gap-3 border border-gray-100 dark:border-gray-700/50 hover:border-green-500/30"
         >
-          <div className="bg-green-50 dark:bg-green-900/40 w-10 h-10 rounded-lg flex items-center justify-center group-hover:bg-green-600 transition-colors">
+          <div className="bg-green-50 dark:bg-green-900/40 w-10 h-10 rounded-lg flex items-center justify-center group-hover:bg-green-600 transition-colors shrink-0">
             <i className="fas fa-user-graduate text-sm text-green-700 dark:text-green-400 group-hover:text-white"></i>
           </div>
           <div>
-            <h2 className="text-sm font-black text-gray-900 dark:text-gray-100 leading-none">ছাত্র প্যানেল</h2>
+            <h2 className="text-sm font-black text-gray-900 dark:text-gray-100 leading-none">শিক্ষার্থী প্যানেল</h2>
             <p className="text-[9px] text-gray-500 dark:text-gray-400 mt-1">ফলাফল ও মার্কশিট</p>
           </div>
         </div>
+
+        {canInstall && onInstallApp && (
+          <div 
+            onClick={onInstallApp}
+            className="group cursor-pointer bg-gradient-to-r from-amber-500 to-amber-600 dark:from-amber-600 dark:to-amber-700 text-white p-3 md:p-4 rounded-[20px] shadow-sm transition-all flex items-center gap-3 active:scale-95 sm:col-span-1 col-span-full"
+          >
+            <div className="bg-white/20 w-10 h-10 rounded-lg flex items-center justify-center group-hover:bg-white transition-colors shrink-0">
+              <i className="fas fa-mobile-screen-button text-sm text-white group-hover:text-amber-600"></i>
+            </div>
+            <div>
+              <h2 className="text-sm font-black text-white leading-none flex items-center gap-1">
+                <span>অ্যাপ ইন্সটল</span>
+                <span className="text-[8px] bg-white text-amber-600 font-extrabold px-1.5 py-0.2 rounded-full">PWA</span>
+              </h2>
+              <p className="text-[9px] text-amber-100 mt-1">মোবাইলে সেভ করুন</p>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Notice Board - Now positioned directly underneath */}

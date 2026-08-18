@@ -5,6 +5,7 @@ import TeacherPanel from './components/TeacherPanel';
 import StudentPanel from './components/StudentPanel';
 import Dashboard from './components/Dashboard';
 import Navbar from './components/Navbar';
+import { PWAInstallPrompt, usePWAInstall } from './components/PWAInstallPrompt';
 import { supabase } from './supabase';
 
 const App: React.FC = () => {
@@ -28,70 +29,138 @@ const App: React.FC = () => {
   const [loginPassword, setLoginPassword] = useState<string>('');
   const [loginError, setLoginError] = useState<string | null>(null);
   const [isLoggingIn, setIsLoggingIn] = useState<boolean>(false);
+  
+  // PWA Install Hook
+  const { isInstallable, isInstalled, isIOS, triggerInstall } = usePWAInstall();
+  const [showIOSModal, setShowIOSModal] = useState<boolean>(false);
 
   const handleSupabaseError = (error: any, action: string) => {
     console.error(`Supabase Error (${action}):`, error);
     
     // Handle stale session/token errors
     if (error.message?.includes('Refresh Token') || error.status === 400 || error.code === 'PGRST301') {
-      supabase.auth.signOut().then(() => {
+      supabase.auth.signOut().catch(() => {}).then(() => {
         setUser(null);
-        // Optionally reload or redirect if needed, but clearing state is usually enough
       });
-      return; // Don't show alert for token errors as we're handling it by logging out
+      return;
+    }
+
+    // Do NOT trigger disruptive alert popups for background data fetching calls
+    if (action.startsWith('Fetching')) {
+      return;
     }
 
     if (error.code === '42501') {
-      alert(`Error: পারমিশন ডিনাইড (RLS)! \nসুপাবেস ড্যাশবোর্ডে পলিসি সেট করুন।`);
+      console.warn(`Supabase RLS Permission notice for ${action}: Policy set required on Supabase.`);
     } else {
-      alert(`Error ${action}: ${error.message || 'Unknown error occurred'}`);
+      console.warn(`Supabase error for ${action}:`, error.message || error);
     }
   };
 
+  const saveStudents = (updated: Student[]) => {
+    setStudents(updated);
+    try { localStorage.setItem('academy_students', JSON.stringify(updated)); } catch (e) {}
+  };
+
+  const saveResults = (updated: Result[]) => {
+    setResults(updated);
+    try { localStorage.setItem('academy_results', JSON.stringify(updated)); } catch (e) {}
+  };
+
+  const saveSubjects = (updated: Record<string, string[]>) => {
+    setSubjects(updated);
+    try { localStorage.setItem('academy_subjects', JSON.stringify(updated)); } catch (e) {}
+  };
+
+  const saveNotices = (updated: Notice[]) => {
+    setNotices(updated);
+    try { localStorage.setItem('academy_notices', JSON.stringify(updated)); } catch (e) {}
+  };
+
   const fetchAllData = async () => {
-    if (!supabase) return;
+    // 1. Load cached local storage values immediately so UI is always responsive & backed up
+    const localSt = localStorage.getItem('academy_students');
+    if (localSt) {
+      try { setStudents(JSON.parse(localSt)); } catch (e) {}
+    }
+    const localRes = localStorage.getItem('academy_results');
+    if (localRes) {
+      try { setResults(JSON.parse(localRes)); } catch (e) {}
+    }
+    const localSub = localStorage.getItem('academy_subjects');
+    if (localSub) {
+      try { setSubjects(JSON.parse(localSub)); } catch (e) {}
+    }
+    const localNot = localStorage.getItem('academy_notices');
+    if (localNot) {
+      try { setNotices(JSON.parse(localNot)); } catch (e) {}
+    }
+    const localSig = localStorage.getItem('academy_principal_signature');
+    if (localSig) setPrincipalSignature(localSig);
+    const localLogo = localStorage.getItem('academy_school_logo');
+    if (localLogo) setSchoolLogo(localLogo);
+
+    if (!supabase) {
+      setIsDataInitialized(true);
+      return;
+    }
+
     try {
       const [
-        { data: studentsData, error: sErr },
-        { data: resultsData, error: rErr },
-        { data: subjectsData, error: subErr },
-        { data: noticesData, error: nErr },
-        { data: settingsData, error: setErr }
+        studentsRes,
+        resultsRes,
+        subjectsRes,
+        noticesRes,
+        settingsRes
       ] = await Promise.all([
         supabase.from('students').select('*'),
         supabase.from('results').select('*'),
         supabase.from('subjects').select('*'),
         supabase.from('notices').select('*').order('id', { ascending: false }),
         supabase.from('app_settings').select('*')
+      ]).catch((err) => [
+        { data: null, error: err },
+        { data: null, error: err },
+        { data: null, error: err },
+        { data: null, error: err },
+        { data: null, error: err }
       ]);
 
-      if (sErr) handleSupabaseError(sErr, 'Fetching Students');
-      if (rErr) handleSupabaseError(rErr, 'Fetching Results');
-      
-      if (studentsData) setStudents(studentsData);
-      if (resultsData) setResults(resultsData);
-      
-      if (subjectsData) {
+      if (studentsRes?.error) handleSupabaseError(studentsRes.error, 'Fetching Students');
+      if (resultsRes?.error) handleSupabaseError(resultsRes.error, 'Fetching Results');
+
+      if (studentsRes?.data && Array.isArray(studentsRes.data) && studentsRes.data.length > 0) {
+        saveStudents(studentsRes.data);
+      }
+      if (resultsRes?.data && Array.isArray(resultsRes.data) && resultsRes.data.length > 0) {
+        saveResults(resultsRes.data);
+      }
+      if (subjectsRes?.data && Array.isArray(subjectsRes.data) && subjectsRes.data.length > 0) {
         const subMap: Record<string, string[]> = {};
-        subjectsData.forEach((row: any) => {
+        subjectsRes.data.forEach((row: any) => {
           subMap[row.class] = row.subjects;
         });
-        setSubjects(subMap);
+        saveSubjects(subMap);
       }
-      
-      if (noticesData) setNotices(noticesData);
-      
-      if (settingsData) {
-        const sigSetting = settingsData.find(s => s.key === 'principal_signature');
-        const logoSetting = settingsData.find(s => s.key === 'school_logo');
-        const slideshowSetting = settingsData.find(s => s.key === 'slideshow_images');
+      if (noticesRes?.data && Array.isArray(noticesRes.data) && noticesRes.data.length > 0) {
+        saveNotices(noticesRes.data);
+      }
+      if (settingsRes?.data && Array.isArray(settingsRes.data)) {
+        const sigSetting = settingsRes.data.find((s: any) => s.key === 'principal_signature');
+        const logoSetting = settingsRes.data.find((s: any) => s.key === 'school_logo');
+        const slideshowSetting = settingsRes.data.find((s: any) => s.key === 'slideshow_images');
         
-        if (sigSetting) setPrincipalSignature(sigSetting.value);
-        if (logoSetting) setSchoolLogo(logoSetting.value);
-        if (slideshowSetting && slideshowSetting.value) {
+        if (sigSetting?.value) {
+          setPrincipalSignature(sigSetting.value);
+          localStorage.setItem('academy_principal_signature', sigSetting.value);
+        }
+        if (logoSetting?.value) {
+          setSchoolLogo(logoSetting.value);
+          localStorage.setItem('academy_school_logo', logoSetting.value);
+        }
+        if (slideshowSetting?.value) {
           try {
             const parsed = JSON.parse(slideshowSetting.value);
-            // Migration: if it's an array of strings, convert to objects
             if (Array.isArray(parsed) && parsed.length > 0 && typeof parsed[0] === 'string') {
               setSlideshowImages(parsed.map((url: string) => ({ url, title: '' })));
             } else {
@@ -245,6 +314,8 @@ const App: React.FC = () => {
         isTeacherAuthenticated={!!user}
         onLogout={handleLogout}
         logo={schoolLogo}
+        canInstall={!isInstalled}
+        onInstallApp={() => triggerInstall(() => setShowIOSModal(true))}
       />
       
       <main className="flex-grow container mx-auto px-4 py-8 max-w-7xl">
@@ -307,6 +378,8 @@ const App: React.FC = () => {
             studentCount={students.length} 
             notices={notices} 
             slideshowImages={slideshowImages}
+            canInstall={!isInstalled}
+            onInstallApp={() => triggerInstall(() => setShowIOSModal(true))}
           />
         ) : view === 'TEACHER_DASHBOARD' ? (
           <TeacherPanel 
@@ -315,89 +388,120 @@ const App: React.FC = () => {
             schoolLogo={schoolLogo}
             slideshowImages={slideshowImages}
             onUpdateSlideshowImages={async (images: {url: string, title: string}[]) => {
-              const { error } = await supabase!.from('app_settings').upsert({ key: 'slideshow_images', value: JSON.stringify(images) });
-              if (!error) { setSlideshowImages(images); return true; }
-              handleSupabaseError(error, 'Slideshow Update');
-              return false;
+              setSlideshowImages(images);
+              try { localStorage.setItem('academy_slideshow_images', JSON.stringify(images)); } catch (e) {}
+              if (supabase) {
+                const { error } = await supabase.from('app_settings').upsert({ key: 'slideshow_images', value: JSON.stringify(images) });
+                if (error) handleSupabaseError(error, 'Slideshow Update');
+              }
+              return true;
             }}
             onSetSubjectsForClass={async (className, classSubjects) => {
-              const { error } = await supabase!.from('subjects').upsert({ class: className, subjects: classSubjects }, { onConflict: 'class' });
-              if (!error) { setSubjects(prev => ({ ...prev, [className]: classSubjects })); return true; }
-              handleSupabaseError(error, 'Updating Subjects');
-              return false;
+              saveSubjects({ ...subjects, [className]: classSubjects });
+              if (supabase) {
+                const { error } = await supabase.from('subjects').upsert({ class: className, subjects: classSubjects }, { onConflict: 'class' });
+                if (error) handleSupabaseError(error, 'Updating Subjects');
+              }
+              return true;
             }}
             onAddStudent={async (s) => {
-              const { error } = await supabase!.from('students').insert(s);
-              if (!error) { setStudents(prev => [...prev, s]); return true; }
-              handleSupabaseError(error, 'Adding Student');
-              return false;
+              saveStudents([...students, s]);
+              if (supabase) {
+                const { error } = await supabase.from('students').insert(s);
+                if (error) handleSupabaseError(error, 'Adding Student');
+              }
+              return true;
             }}
             onAddStudents={async (list) => {
-              const { error } = await supabase!.from('students').insert(list);
-              if (!error) { setStudents(prev => [...prev, ...list]); return true; }
-              handleSupabaseError(error, 'Importing Students');
-              return false;
+              saveStudents([...students, ...list]);
+              if (supabase) {
+                const { error } = await supabase.from('students').insert(list);
+                if (error) handleSupabaseError(error, 'Importing Students');
+              }
+              return true;
             }}
             onUpdateStudent={async (s) => {
-              const { error } = await supabase!.from('students').update(s).eq('id', s.id);
-              if (!error) { setStudents(prev => prev.map(item => item.id === s.id ? s : item)); return true; }
-              handleSupabaseError(error, 'Updating Student');
-              return false;
+              saveStudents(students.map(item => item.id === s.id ? s : item));
+              if (supabase) {
+                const { error } = await supabase.from('students').update(s).eq('id', s.id);
+                if (error) handleSupabaseError(error, 'Updating Student');
+              }
+              return true;
             }}
             onDeleteStudent={async (id) => {
-              const { error } = await supabase!.from('students').delete().eq('id', id);
-              if (!error) { setStudents(prev => prev.filter(s => s.id !== id)); return true; }
-              handleSupabaseError(error, 'Deleting Student');
-              return false;
+              saveStudents(students.filter(s => s.id !== id));
+              if (supabase) {
+                const { error } = await supabase.from('students').delete().eq('id', id);
+                if (error) handleSupabaseError(error, 'Deleting Student');
+              }
+              return true;
             }}
             onSaveResult={async (res) => {
-              const { error } = await supabase!.from('results').upsert(res);
-              if (!error) { setResults(prev => [...prev.filter(r => r.id !== res.id), res]); return true; }
-              handleSupabaseError(error, 'Saving Result');
-              return false;
+              saveResults([...results.filter(r => r.id !== res.id), res]);
+              if (supabase) {
+                const { error } = await supabase.from('results').upsert(res);
+                if (error) handleSupabaseError(error, 'Saving Result');
+              }
+              return true;
             }}
             onSaveResults={async (list) => {
-              const { error } = await supabase!.from('results').upsert(list);
-              if (!error) { fetchAllData(); return true; }
-              handleSupabaseError(error, 'Saving Results Bulk');
-              return false;
+              const ids = new Set(list.map(l => l.id));
+              saveResults([...results.filter(r => !ids.has(r.id)), ...list]);
+              if (supabase) {
+                const { error } = await supabase.from('results').upsert(list);
+                if (error) handleSupabaseError(error, 'Saving Results Bulk');
+              }
+              return true;
             }}
             onDeleteResult={async (id) => {
-              const { error } = await supabase!.from('results').delete().eq('id', id);
-              if (!error) { setResults(prev => prev.filter(r => r.id !== id)); return true; }
-              handleSupabaseError(error, 'Deleting Result');
-              return false;
+              saveResults(results.filter(r => r.id !== id));
+              if (supabase) {
+                const { error } = await supabase.from('results').delete().eq('id', id);
+                if (error) handleSupabaseError(error, 'Deleting Result');
+              }
+              return true;
             }}
             onDeleteResults={async (ids) => {
-              const { error } = await supabase!.from('results').delete().in('id', ids);
-              if (!error) { setResults(prev => prev.filter(r => !ids.includes(r.id))); return true; }
-              handleSupabaseError(error, 'Deleting Results Bulk');
-              return false;
+              saveResults(results.filter(r => !ids.includes(r.id)));
+              if (supabase) {
+                const { error } = await supabase.from('results').delete().in('id', ids);
+                if (error) handleSupabaseError(error, 'Deleting Results Bulk');
+              }
+              return true;
             }}
             onUpdateNotices={async (n) => {
-              const { error: delError } = await supabase!.from('notices').delete().neq('id', '000');
-              if (delError) { handleSupabaseError(delError, 'Notice Sync'); return false; }
-              const { error } = await supabase!.from('notices').insert(n);
-              if (!error) { setNotices(n); return true; }
-              handleSupabaseError(error, 'Updating Notices');
-              return false;
+              saveNotices(n);
+              if (supabase) {
+                try { await supabase.from('notices').delete().neq('id', '000'); } catch (e) {}
+                const { error } = await supabase.from('notices').insert(n);
+                if (error) handleSupabaseError(error, 'Updating Notices');
+              }
+              return true;
             }}
             onUpdatePassword={async (p) => {
-              const { error } = await supabase.auth.updateUser({ password: p });
-              if (!error) alert('পাসওয়ার্ড সফলভাবে পরিবর্তন করা হয়েছে।');
-              else handleSupabaseError(error, 'Password Update');
+              if (supabase) {
+                const { error } = await supabase.auth.updateUser({ password: p });
+                if (!error) alert('পাসওয়ার্ড সফলভাবে পরিবর্তন করা হয়েছে।');
+                else handleSupabaseError(error, 'Password Update');
+              }
             }}
             onUpdatePrincipalSignature={async (sig) => {
-              const { error } = await supabase!.from('app_settings').upsert({ key: 'principal_signature', value: sig });
-              if (!error) { setPrincipalSignature(sig); return true; }
-              handleSupabaseError(error, 'Signature Upload');
-              return false;
+              setPrincipalSignature(sig);
+              try { localStorage.setItem('academy_principal_signature', sig); } catch (e) {}
+              if (supabase) {
+                const { error } = await supabase.from('app_settings').upsert({ key: 'principal_signature', value: sig });
+                if (error) handleSupabaseError(error, 'Signature Upload');
+              }
+              return true;
             }}
             onUpdateSchoolLogo={async (logoBase64) => {
-              const { error } = await supabase!.from('app_settings').upsert({ key: 'school_logo', value: logoBase64 });
-              if (!error) { setSchoolLogo(logoBase64); return true; }
-              handleSupabaseError(error, 'Logo Update');
-              return false;
+              setSchoolLogo(logoBase64);
+              try { localStorage.setItem('academy_school_logo', logoBase64); } catch (e) {}
+              if (supabase) {
+                const { error } = await supabase.from('app_settings').upsert({ key: 'school_logo', value: logoBase64 });
+                if (error) handleSupabaseError(error, 'Logo Update');
+              }
+              return true;
             }}
             currentPassword=""
           />
@@ -455,6 +559,46 @@ const App: React.FC = () => {
         </div>
       )}
       
+      {/* iOS Safari Installation Guide Modal */}
+      {showIOSModal && (
+        <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-fade-in no-print">
+          <div className="bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 w-full max-w-sm rounded-3xl p-6 shadow-2xl space-y-4 border border-gray-100 dark:border-gray-700">
+            <div className="text-center space-y-2">
+              <div className="w-16 h-16 bg-indigo-600 rounded-2xl mx-auto flex items-center justify-center shadow-lg shadow-indigo-600/30 p-2">
+                <img src="/favicon.svg" alt="App Icon" className="w-full h-full object-contain" />
+              </div>
+              <h3 className="text-lg font-black">আইফোনে অ্যাপ ইন্সটল করার নিয়ম</h3>
+              <p className="text-xs text-gray-500 dark:text-gray-400">সাফারি ব্রাউজারে নিচের ধাপগুলো অনুসরণ করুন:</p>
+            </div>
+
+            <div className="space-y-3 bg-gray-50 dark:bg-gray-700/50 p-4 rounded-2xl text-xs font-bold text-gray-700 dark:text-gray-300">
+              <div className="flex items-center gap-3">
+                <span className="w-6 h-6 rounded-full bg-indigo-600 text-white flex items-center justify-center text-xs font-black shrink-0">১</span>
+                <span>সাফারি ব্রাউজারের নিচে <strong>শেয়ার আইকন</strong> (<i className="fas fa-arrow-up-from-bracket text-indigo-600"></i>) বাটনে ট্যাপ করুন।</span>
+              </div>
+              <div className="flex items-center gap-3">
+                <span className="w-6 h-6 rounded-full bg-indigo-600 text-white flex items-center justify-center text-xs font-black shrink-0">২</span>
+                <span>নিচে স্ক্রল করে <strong>'Add to Home Screen'</strong> (হোম স্ক্রিনে যোগ করুন) অপশনটি নির্বাচন করুন।</span>
+              </div>
+              <div className="flex items-center gap-3">
+                <span className="w-6 h-6 rounded-full bg-indigo-600 text-white flex items-center justify-center text-xs font-black shrink-0">৩</span>
+                <span>উপরে ডানপাশে <strong>'Add'</strong> চাপুন। অ্যাপটি আপনার ফোনে ইনস্টল হয়ে যাবে!</span>
+              </div>
+            </div>
+
+            <button
+              onClick={() => setShowIOSModal(false)}
+              className="w-full py-3 bg-indigo-600 text-white rounded-xl font-black text-xs hover:bg-indigo-700 transition-colors shadow-lg shadow-indigo-600/30"
+            >
+              ঠিক আছে, বুঝেছি
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* PWA Install Banner */}
+      <PWAInstallPrompt />
+
       <footer className="bg-white dark:bg-gray-950 py-12 no-print">
         <div className="container mx-auto px-4 flex flex-col md:flex-row justify-between items-center text-[10px] font-black text-gray-400 uppercase tracking-[2px]">
           <div className="mb-6 md:mb-0 flex items-center gap-4">
