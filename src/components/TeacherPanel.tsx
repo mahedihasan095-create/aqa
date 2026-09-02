@@ -62,6 +62,13 @@ const TeacherPanel: React.FC<TeacherPanelProps> = ({
   const [previewStudent, setPreviewStudent] = useState<Student | null>(null);
   const [expandedGroup, setExpandedGroup] = useState<string | null>(null);
 
+  // Result Management Filters
+  const [resultFilterClass, setResultFilterClass] = useState<string>('সব');
+  const [resultFilterYear, setResultFilterYear] = useState<string>('সব');
+  const [resultFilterExam, setResultFilterExam] = useState<string>('সব');
+  const [resultFilterStatus, setResultFilterStatus] = useState<'ALL' | 'PUBLISHED' | 'DRAFT'>('ALL');
+  const [resultSearchQuery, setResultSearchQuery] = useState<string>('');
+
   const [entryConfig, setEntryConfig] = useState({ class: 'প্রথম', year: '২০২৬', exam: 'প্রথম সাময়িক' });
   const [bulkMarks, setBulkMarks] = useState<Record<string, Record<string, string>>>({});
 
@@ -92,6 +99,88 @@ const TeacherPanel: React.FC<TeacherPanelProps> = ({
     return Object.entries(groups).map(([key, value]) => ({ key, ...value }))
       .sort((a, b) => b.year.localeCompare(a.year) || a.class.localeCompare(b.class));
   }, [results, students]);
+
+  const isResultFilterActive = resultFilterClass !== 'সব' || 
+    resultFilterYear !== 'সব' || 
+    resultFilterExam !== 'সব' || 
+    resultFilterStatus !== 'ALL' || 
+    resultSearchQuery.trim() !== '';
+
+  const handleResetResultFilters = () => {
+    setResultFilterClass('সব');
+    setResultFilterYear('সব');
+    setResultFilterExam('সব');
+    setResultFilterStatus('ALL');
+    setResultSearchQuery('');
+  };
+
+  const filteredGroupedResults = useMemo(() => {
+    return groupedResults.filter(group => {
+      // Filter by Class
+      if (resultFilterClass !== 'সব' && group.class.trim() !== resultFilterClass.trim()) {
+        return false;
+      }
+      // Filter by Year
+      if (resultFilterYear !== 'সব' && group.year.trim() !== resultFilterYear.trim()) {
+        return false;
+      }
+      // Filter by Exam Name
+      if (resultFilterExam !== 'সব' && group.examName.trim() !== resultFilterExam.trim()) {
+        return false;
+      }
+      // Filter by Publish Status
+      if (resultFilterStatus === 'PUBLISHED' && !group.isPublished) {
+        return false;
+      }
+      if (resultFilterStatus === 'DRAFT' && group.isPublished) {
+        return false;
+      }
+      // Filter by search query
+      if (resultSearchQuery.trim()) {
+        const q = resultSearchQuery.trim().toLowerCase();
+        const matchMeta = group.class.toLowerCase().includes(q) ||
+          group.year.toLowerCase().includes(q) ||
+          group.examName.toLowerCase().includes(q);
+        const matchStudent = group.results.some(r =>
+          (r.studentName || '').toLowerCase().includes(q) ||
+          matchRollNumber(r.studentRoll, q)
+        );
+        if (!matchMeta && !matchStudent) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [groupedResults, resultFilterClass, resultFilterYear, resultFilterExam, resultFilterStatus, resultSearchQuery]);
+
+  const totalFilteredResultsCount = useMemo(() => {
+    return filteredGroupedResults.reduce((acc, g) => acc + g.results.length, 0);
+  }, [filteredGroupedResults]);
+
+  const totalFilteredPublishedCount = useMemo(() => {
+    return filteredGroupedResults.reduce((acc, g) => acc + (g.isPublished ? g.results.length : 0), 0);
+  }, [filteredGroupedResults]);
+
+  const totalFilteredDraftCount = useMemo(() => {
+    return totalFilteredResultsCount - totalFilteredPublishedCount;
+  }, [totalFilteredResultsCount, totalFilteredPublishedCount]);
+
+  const handleTogglePublishAllFiltered = async (publish: boolean) => {
+    const allFilteredResults: Result[] = [];
+    filteredGroupedResults.forEach(g => {
+      g.results.forEach(r => {
+        allFilteredResults.push({ ...r, isPublished: publish });
+      });
+    });
+    if (allFilteredResults.length === 0) {
+      alert('ফিল্টার অনুযায়ী কোনো রেজাল্ট পাওয়া যায়নি।');
+      return;
+    }
+    if (!confirm(`আপনি কি ফিল্টারকৃত ${filteredGroupedResults.length}টি গ্রুপের মোট ${allFilteredResults.length}টি রেজাল্ট ${publish ? 'পাবলিশ' : 'আনপাবলিশ'} করতে চান?`)) return;
+    setIsProcessing(true);
+    await onSaveResults(allFilteredResults);
+    setIsProcessing(false);
+  };
 
   const bnToEn = (str: string) => (str || '').toString().replace(/[০-৯]/g, d => "০১২৩৪৫৬৭৮৯".indexOf(d).toString());
   const enToBn = (str: string) => (str || '').toString().replace(/[0-9]/g, d => "০১২৩৪৫৬৭৮৯"[parseInt(d, 10)]);
@@ -298,7 +387,16 @@ const TeacherPanel: React.FC<TeacherPanelProps> = ({
   };
 
   const downloadResultsExcel = () => {
-    const data = results.map(r => {
+    const sourceResults = isResultFilterActive 
+      ? filteredGroupedResults.flatMap(g => g.results)
+      : results;
+
+    if (sourceResults.length === 0) {
+      alert('এক্সেল ডাউনলোডের জন্য কোনো রেজাল্ট পাওয়া যায়নি।');
+      return;
+    }
+
+    const data = sourceResults.map(r => {
       const student = students.find(s => s.id === r.studentId);
       const marksObj: Record<string, number> = {};
       r.marks.forEach(m => {
@@ -319,7 +417,10 @@ const TeacherPanel: React.FC<TeacherPanelProps> = ({
     const ws = XLSX.utils.json_to_sheet(data);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Results");
-    XLSX.writeFile(wb, "Results_Data.xlsx");
+    const filenameSuffix = isResultFilterActive 
+      ? `Filtered_${resultFilterClass !== 'সব' ? resultFilterClass + '_' : ''}${resultFilterExam !== 'সব' ? resultFilterExam + '_' : ''}${resultFilterYear !== 'সব' ? resultFilterYear : ''}`
+      : 'All';
+    XLSX.writeFile(wb, `Results_Data_${filenameSuffix}.xlsx`);
   };
 
   const downloadAllDataJSON = () => {
@@ -1017,19 +1118,195 @@ const TeacherPanel: React.FC<TeacherPanelProps> = ({
       {/* View: Manage Results (Publishing) */}
       {activeSubView === 'MANAGE_RESULTS' && (
         <div className="animate-fade-in space-y-4">
-           <div className="bg-white dark:bg-gray-800 p-6 rounded-[32px] shadow-2xl">
-              <div className="flex flex-col md:flex-row justify-between items-center mb-6 gap-4">
-                 <h2 className="text-2xl font-black text-indigo-900 dark:text-indigo-300">রেজাল্ট পাবলিশ ম্যানেজমেন্ট</h2>
-                 <button 
-                   onClick={downloadResultsExcel}
-                   className="p-2.5 rounded-xl bg-green-50 text-green-600 hover:bg-green-100 transition-colors flex items-center gap-2 font-bold text-sm w-full md:w-auto justify-center"
-                 >
-                   <i className="fas fa-file-excel"></i> এক্সেল ডাউনলোড করুন
-                 </button>
+           {/* Main Container */}
+           <div className="bg-white dark:bg-gray-800 p-4 md:p-6 rounded-[32px] shadow-2xl space-y-5">
+              {/* Header & Main Export */}
+              <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-gray-100 dark:border-gray-700/60 pb-4">
+                 <div>
+                    <h2 className="text-xl md:text-2xl font-black text-indigo-900 dark:text-indigo-300 flex items-center gap-2.5">
+                       <i className="fas fa-layer-group text-indigo-600 dark:text-indigo-400"></i>
+                       রেজাল্ট পাবলিশ ম্যানেজমেন্ট
+                    </h2>
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                       শ্রেণী, সাল, পরীক্ষা ও অবস্থা অনুযায়ী ফিল্টার করে ফলাফল পাবলিশ ও আনপাবলিশ নিয়ন্ত্রণ করুন।
+                    </p>
+                 </div>
+                 
+                 <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+                    <button 
+                      onClick={downloadResultsExcel}
+                      className="px-3.5 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-900/50 transition-colors flex items-center gap-2 font-black text-xs shadow-sm"
+                      title="ফিল্টারকৃত রেজাল্ট এক্সেল ফাইলে ডাউনলোড করুন"
+                    >
+                      <i className="fas fa-file-excel text-emerald-600 dark:text-emerald-400"></i>
+                      {isResultFilterActive ? 'ফিল্টারকৃত এক্সেল ডাউনলোড' : 'এক্সেল ডাউনলোড'}
+                    </button>
+                 </div>
               </div>
-              <div className="overflow-x-auto">
+
+              {/* Filter Panel Box */}
+              <div className="bg-gray-50 dark:bg-gray-900/60 p-4 rounded-2xl border border-gray-200/60 dark:border-gray-700/60 space-y-3.5">
+                 <div className="flex items-center justify-between">
+                    <span className="text-xs font-black uppercase tracking-wider text-indigo-800 dark:text-indigo-300 flex items-center gap-2">
+                       <i className="fas fa-filter text-indigo-500"></i> ফিল্টার অপশন
+                    </span>
+                    {isResultFilterActive && (
+                       <button
+                         onClick={handleResetResultFilters}
+                         className="text-xs font-black text-rose-600 dark:text-rose-400 hover:text-rose-700 dark:hover:text-rose-300 flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 transition-colors"
+                       >
+                          <i className="fas fa-rotate-left text-[10px]"></i> ফিল্টার রিসেট
+                       </button>
+                    )}
+                 </div>
+
+                 {/* Filters Grid */}
+                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                    {/* Class Filter */}
+                    <div>
+                       <label className="block text-[10px] font-black uppercase text-gray-500 dark:text-gray-400 mb-1">
+                          শ্রেণী
+                       </label>
+                       <select
+                         value={resultFilterClass}
+                         onChange={e => setResultFilterClass(e.target.value)}
+                         className="w-full p-2.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-800 dark:text-gray-200 rounded-xl text-xs font-bold focus:ring-2 focus:ring-indigo-500 outline-none shadow-sm"
+                       >
+                          <option value="সব">সকল শ্রেণী</option>
+                          {CLASSES.map(cls => (
+                             <option key={cls} value={cls}>{cls}</option>
+                          ))}
+                       </select>
+                    </div>
+
+                    {/* Year Filter */}
+                    <div>
+                       <label className="block text-[10px] font-black uppercase text-gray-500 dark:text-gray-400 mb-1">
+                          শিক্ষাবর্ষ / সাল
+                       </label>
+                       <select
+                         value={resultFilterYear}
+                         onChange={e => setResultFilterYear(e.target.value)}
+                         className="w-full p-2.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-800 dark:text-gray-200 rounded-xl text-xs font-bold focus:ring-2 focus:ring-indigo-500 outline-none shadow-sm"
+                       >
+                          <option value="সব">সকল সাল</option>
+                          {YEARS.map(yr => (
+                             <option key={yr} value={yr}>{yr}</option>
+                          ))}
+                       </select>
+                    </div>
+
+                    {/* Exam Name Filter */}
+                    <div>
+                       <label className="block text-[10px] font-black uppercase text-gray-500 dark:text-gray-400 mb-1">
+                          পরীক্ষার নাম
+                       </label>
+                       <select
+                         value={resultFilterExam}
+                         onChange={e => setResultFilterExam(e.target.value)}
+                         className="w-full p-2.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-800 dark:text-gray-200 rounded-xl text-xs font-bold focus:ring-2 focus:ring-indigo-500 outline-none shadow-sm"
+                       >
+                          <option value="সব">সকল পরীক্ষা</option>
+                          {EXAMS.map(ex => (
+                             <option key={ex} value={ex}>{ex}</option>
+                          ))}
+                       </select>
+                    </div>
+
+                    {/* Status Filter */}
+                    <div>
+                       <label className="block text-[10px] font-black uppercase text-gray-500 dark:text-gray-400 mb-1">
+                          রেজাল্টের অবস্থা
+                       </label>
+                       <select
+                         value={resultFilterStatus}
+                         onChange={e => setResultFilterStatus(e.target.value as 'ALL' | 'PUBLISHED' | 'DRAFT')}
+                         className="w-full p-2.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-800 dark:text-gray-200 rounded-xl text-xs font-bold focus:ring-2 focus:ring-indigo-500 outline-none shadow-sm"
+                       >
+                          <option value="ALL">সকল অবস্থা</option>
+                          <option value="PUBLISHED">শুধুমাত্র পাবলিশড</option>
+                          <option value="DRAFT">শুধুমাত্র ড্রাফট (আনপাবলিশড)</option>
+                       </select>
+                    </div>
+
+                    {/* Search Input */}
+                    <div>
+                       <label className="block text-[10px] font-black uppercase text-gray-500 dark:text-gray-400 mb-1">
+                          অনুসন্ধান (নাম / রোল)
+                       </label>
+                       <div className="relative">
+                          <input
+                            type="text"
+                            value={resultSearchQuery}
+                            onChange={e => setResultSearchQuery(e.target.value)}
+                            placeholder="রোল বা নাম লিখুন..."
+                            className="w-full p-2.5 pl-8 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-800 dark:text-gray-200 rounded-xl text-xs font-bold focus:ring-2 focus:ring-indigo-500 outline-none shadow-sm"
+                          />
+                          <i className="fas fa-search absolute left-2.5 top-3 text-[11px] text-gray-400"></i>
+                          {resultSearchQuery && (
+                             <button
+                               onClick={() => setResultSearchQuery('')}
+                               className="absolute right-2.5 top-2.5 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 text-xs"
+                             >
+                                <i className="fas fa-times-circle"></i>
+                             </button>
+                          )}
+                       </div>
+                    </div>
+                 </div>
+
+                 {/* Filter Statistics and Batch Actions */}
+                 <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 pt-2 border-t border-gray-200/50 dark:border-gray-700/50 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                       <span className="px-2.5 py-1 rounded-lg bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-black text-[11px]">
+                          গ্রুপ: {filteredGroupedResults.length}টি
+                       </span>
+                       <span className="px-2.5 py-1 rounded-lg bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 font-bold text-[11px]">
+                          মোট ফলাফল: {totalFilteredResultsCount}টি
+                       </span>
+                       <span className="px-2.5 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 font-bold text-[11px]">
+                          পাবলিশড: {totalFilteredPublishedCount}টি
+                       </span>
+                       <span className="px-2.5 py-1 rounded-lg bg-amber-100 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 font-bold text-[11px]">
+                          ড্রাফট: {totalFilteredDraftCount}টি
+                       </span>
+                    </div>
+
+                    {filteredGroupedResults.length > 0 && (
+                       <div className="flex items-center gap-2">
+                          <button
+                            onClick={() => handleTogglePublishAllFiltered(true)}
+                            disabled={isProcessing || totalFilteredDraftCount === 0}
+                            className={`px-3 py-1.5 rounded-lg text-[11px] font-black transition-all flex items-center gap-1.5 shadow-sm ${
+                              totalFilteredDraftCount === 0 
+                                ? 'bg-gray-200 dark:bg-gray-700 text-gray-400 dark:text-gray-500 cursor-not-allowed' 
+                                : 'bg-emerald-600 hover:bg-emerald-700 text-white active:scale-95'
+                            }`}
+                            title="ফিল্টারকৃত সকল গ্রুপের রেজাল্ট পাবলিশ করুন"
+                          >
+                             <i className="fas fa-eye"></i> ফিল্টারকৃত সব পাবলিশ
+                          </button>
+                          <button
+                            onClick={() => handleTogglePublishAllFiltered(false)}
+                            disabled={isProcessing || totalFilteredPublishedCount === 0}
+                            className={`px-3 py-1.5 rounded-lg text-[11px] font-black transition-all flex items-center gap-1.5 shadow-sm ${
+                              totalFilteredPublishedCount === 0 
+                                ? 'bg-gray-200 dark:bg-gray-700 text-gray-400 dark:text-gray-500 cursor-not-allowed' 
+                                : 'bg-amber-500 hover:bg-amber-600 text-white active:scale-95'
+                            }`}
+                            title="ফিল্টারকৃত সকল গ্রুপের রেজাল্ট আনপাবলিশ (ড্রাফট) করুন"
+                          >
+                             <i className="fas fa-eye-slash"></i> ফিল্টারকৃত সব আনপাবলিশ
+                          </button>
+                       </div>
+                    )}
+                 </div>
+              </div>
+
+              {/* Results Table */}
+              <div className="overflow-x-auto rounded-2xl border border-gray-100 dark:border-gray-700/60">
                  <table className="w-full text-left">
-                    <thead className="bg-gray-50 dark:bg-gray-700/50 text-[10px] font-black uppercase text-gray-400">
+                    <thead className="bg-gray-50 dark:bg-gray-700/50 text-[10px] font-black uppercase text-gray-500 dark:text-gray-400 border-b border-gray-100 dark:border-gray-700">
                        <tr>
                           <th className="p-4">শ্রেণী ও সাল</th>
                           <th className="p-4">পরীক্ষার নাম</th>
@@ -1038,56 +1315,153 @@ const TeacherPanel: React.FC<TeacherPanelProps> = ({
                           <th className="p-4 text-center">অ্যাকশন</th>
                        </tr>
                     </thead>
-                    <tbody className="">
-                       {groupedResults.map(group => {
+                    <tbody className="divide-y divide-gray-100 dark:divide-gray-700/40">
+                       {filteredGroupedResults.map(group => {
+                          const matchingGroupStudents = group.results.filter(res => {
+                            if (resultFilterStatus === 'PUBLISHED' && !res.isPublished) return false;
+                            if (resultFilterStatus === 'DRAFT' && res.isPublished) return false;
+                            if (resultSearchQuery.trim()) {
+                              const q = resultSearchQuery.trim().toLowerCase();
+                              const match = (res.studentName || '').toLowerCase().includes(q) || matchRollNumber(res.studentRoll, q);
+                              if (!match) return false;
+                            }
+                            return true;
+                          }).sort((a, b) => {
+                            const rollA = parseInt(bnToEn(a.studentRoll || '0')) || 0;
+                            const rollB = parseInt(bnToEn(b.studentRoll || '0')) || 0;
+                            return rollA - rollB;
+                          });
+
                           return (
                             <React.Fragment key={group.key}>
-                              <tr className="hover:bg-gray-50 dark:hover:bg-gray-700/30 transition-colors">
-                                 <td className="p-4 text-sm font-bold">{group.class} ({group.year})</td>
-                                 <td className="p-4 text-sm font-bold text-indigo-600">{group.examName}</td>
+                              <tr className="hover:bg-gray-50/80 dark:hover:bg-gray-700/30 transition-colors">
+                                 <td className="p-4 text-sm font-bold text-gray-900 dark:text-gray-100">
+                                    <div className="flex items-center gap-2">
+                                       <span className="w-2 h-2 rounded-full bg-indigo-500 inline-block"></span>
+                                       <span>{group.class}</span>
+                                       <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 font-bold">
+                                          {group.year}
+                                       </span>
+                                    </div>
+                                 </td>
+                                 <td className="p-4 text-sm font-black text-indigo-600 dark:text-indigo-400">
+                                    {group.examName}
+                                 </td>
                                  <td className="p-4 text-center font-black">
-                                    <span className="text-indigo-600">{group.results.length}</span> / {group.totalStudents}
+                                    <span className="text-indigo-600 dark:text-indigo-400">{group.results.length}</span> / {group.totalStudents}
                                  </td>
                                  <td className="p-4 text-center">
-                                    <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase ${group.isPublished ? 'bg-green-100 dark:bg-green-900/40 text-green-600 dark:text-green-400' : 'bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400'}`}>
+                                    <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase ${
+                                       group.isPublished 
+                                         ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300' 
+                                         : 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'
+                                    }`}>
                                        {group.isPublished ? 'পাবলিশড' : 'ড্রাফট'}
                                     </span>
                                  </td>
                                  <td className="p-4 text-center">
-                                    <div className="flex justify-center gap-2">
-                                       <button onClick={() => setExpandedGroup(expandedGroup === group.key ? null : group.key)} className="p-2 text-indigo-500 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 rounded-lg" title="বিস্তারিত দেখুন">
+                                    <div className="flex justify-center items-center gap-1.5">
+                                       <button 
+                                         onClick={() => setExpandedGroup(expandedGroup === group.key ? null : group.key)} 
+                                         className={`p-2 rounded-xl transition-colors ${
+                                           expandedGroup === group.key 
+                                             ? 'bg-indigo-600 text-white shadow-sm' 
+                                             : 'text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-900/40'
+                                         }`} 
+                                         title={expandedGroup === group.key ? "তালিক সংকুচিত করুন" : "বিস্তারিত শিক্ষার্থী তালিকা দেখুন"}
+                                       >
                                           <i className={`fas ${expandedGroup === group.key ? 'fa-chevron-up' : 'fa-list'}`}></i>
                                        </button>
-                                       <button onClick={() => handleTogglePublishGroup(group.key, group.isPublished)} className={`p-2 rounded-lg transition-colors ${group.isPublished ? 'text-amber-500 hover:bg-amber-50 dark:hover:bg-amber-900/30' : 'text-green-500 hover:bg-green-50 dark:hover:bg-green-900/30'}`} title={group.isPublished ? "সব আনপাবলিশ করুন" : "সব পাবলিশ করুন"}>
+                                       <button 
+                                         onClick={() => handleTogglePublishGroup(group.key, group.isPublished)} 
+                                         className={`p-2 rounded-xl transition-colors ${
+                                           group.isPublished 
+                                             ? 'text-amber-600 hover:bg-amber-50 dark:text-amber-400 dark:hover:bg-amber-900/30' 
+                                             : 'text-emerald-600 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-900/30'
+                                         }`} 
+                                         title={group.isPublished ? "পুরো গ্রুপ আনপাবলিশ (ড্রাফট) করুন" : "পুরো গ্রুপ পাবলিশ করুন"}
+                                       >
                                           <i className={`fas ${group.isPublished ? 'fa-eye-slash' : 'fa-eye'}`}></i>
                                        </button>
-                                       <button onClick={() => handleDeleteGroup(group.key)} className="p-2 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-lg" title="সব মুছুন"><i className="fas fa-trash"></i></button>
+                                       <button 
+                                         onClick={() => handleDeleteGroup(group.key)} 
+                                         className="p-2 text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-900/30 rounded-xl transition-colors" 
+                                         title="গ্রুপের সব রেজাল্ট মুছুন"
+                                       >
+                                          <i className="fas fa-trash"></i>
+                                       </button>
                                     </div>
                                  </td>
                               </tr>
+
+                              {/* Expanded Student List */}
                               {expandedGroup === group.key && (
                                 <tr key={`${group.key}-expanded`}>
-                                  <td colSpan={5} className="p-4 bg-gray-50 dark:bg-gray-900/50 rounded-2xl">
-                                    <div className="space-y-2">
-                                      <h4 className="text-xs font-black text-indigo-400 uppercase mb-2">শিক্ষার্থী ভিত্তিক তালিকা</h4>
-                                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                                        {group.results.sort((a, b) => Number(a.studentRoll || 0) - Number(b.studentRoll || 0)).map(res => (
-                                          <div key={res.id} className="flex justify-between items-center bg-white dark:bg-gray-800 p-3 rounded-xl shadow-sm">
-                                            <div>
-                                              <p className="text-xs font-black text-indigo-600">রোল: {res.studentRoll}</p>
-                                              <p className="text-sm font-bold">{res.studentName}</p>
-                                            </div>
-                                            <div className="flex gap-1">
-                                              <button onClick={() => handleTogglePublish(res.id)} className={`p-2 rounded-lg ${res.isPublished ? 'text-amber-500' : 'text-green-500'}`} title={res.isPublished ? 'আনপাবলিশ' : 'পাবলিশ'}>
-                                                <i className={`fas ${res.isPublished ? 'fa-eye-slash' : 'fa-eye'}`}></i>
-                                              </button>
-                                              <button onClick={() => handleDeleteIndividualResult(res.id)} className="p-2 text-red-500" title="মুছুন">
-                                                <i className="fas fa-trash"></i>
-                                              </button>
-                                            </div>
-                                          </div>
-                                        ))}
+                                  <td colSpan={5} className="p-4 md:p-6 bg-gray-50/90 dark:bg-gray-900/80">
+                                    <div className="space-y-3">
+                                      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
+                                         <h4 className="text-xs font-black text-indigo-900 dark:text-indigo-300 uppercase tracking-wider flex items-center gap-2">
+                                            <i className="fas fa-users"></i>
+                                            <span>{group.class} - {group.examName} ({group.year}) এর শিক্ষার্থী তালিকা</span>
+                                            <span className="px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-bold text-[10px]">
+                                               {matchingGroupStudents.length} / {group.results.length} জন
+                                            </span>
+                                         </h4>
                                       </div>
+
+                                      {matchingGroupStudents.length > 0 ? (
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                                          {matchingGroupStudents.map(res => (
+                                            <div 
+                                              key={res.id} 
+                                              className="flex justify-between items-center bg-white dark:bg-gray-800 p-3.5 rounded-xl border border-gray-100 dark:border-gray-700/60 shadow-sm hover:border-indigo-200 dark:hover:border-indigo-700 transition-all"
+                                            >
+                                              <div className="space-y-0.5">
+                                                <div className="flex items-center gap-2">
+                                                   <span className="text-xs font-black text-indigo-600 dark:text-indigo-400">
+                                                      রোল: {res.studentRoll || 'N/A'}
+                                                   </span>
+                                                   <span className={`text-[9px] font-black px-1.5 py-0.2 rounded-full ${
+                                                      res.isPublished 
+                                                        ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300' 
+                                                        : 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+                                                   }`}>
+                                                      {res.isPublished ? 'পাবলিশড' : 'ড্রাফট'}
+                                                   </span>
+                                                </div>
+                                                <p className="text-sm font-bold text-gray-900 dark:text-gray-100">{res.studentName || 'নামহীন'}</p>
+                                                <p className="text-[10px] text-gray-500 dark:text-gray-400">
+                                                   নম্বর: <span className="font-bold text-gray-700 dark:text-gray-300">{res.totalMarks}</span> | গ্রেড: <span className="font-black text-indigo-600">{res.grade}</span>
+                                                </p>
+                                              </div>
+                                              <div className="flex gap-1">
+                                                <button 
+                                                  onClick={() => handleTogglePublish(res.id)} 
+                                                  className={`p-2 rounded-lg transition-colors ${
+                                                    res.isPublished 
+                                                      ? 'text-amber-600 hover:bg-amber-50 dark:text-amber-400 dark:hover:bg-amber-900/30' 
+                                                      : 'text-emerald-600 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-900/30'
+                                                  }`} 
+                                                  title={res.isPublished ? 'আনপাবলিশ (ড্রাফট) করুন' : 'পাবলিশ করুন'}
+                                                >
+                                                  <i className={`fas ${res.isPublished ? 'fa-eye-slash' : 'fa-eye'}`}></i>
+                                                </button>
+                                                <button 
+                                                  onClick={() => handleDeleteIndividualResult(res.id)} 
+                                                  className="p-2 text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-900/30 rounded-lg transition-colors" 
+                                                  title="ফলাফল মুছুন"
+                                                >
+                                                  <i className="fas fa-trash"></i>
+                                                </button>
+                                              </div>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      ) : (
+                                        <div className="p-6 text-center text-gray-400 font-bold bg-white dark:bg-gray-800 rounded-xl">
+                                           এই গ্রুপে ফিল্টারের সাথে মিলে এমন কোনো শিক্ষার্থী পাওয়া যায়নি।
+                                        </div>
+                                      )}
                                     </div>
                                   </td>
                                 </tr>
@@ -1095,8 +1469,35 @@ const TeacherPanel: React.FC<TeacherPanelProps> = ({
                             </React.Fragment>
                           );
                        })}
-                       {groupedResults.length === 0 && (
-                         <tr><td colSpan={5} className="p-20 text-center text-gray-400 font-bold">কোনো রেজাল্ট পাওয়া যায়নি।</td></tr>
+                       
+                       {/* Empty Filter Results State */}
+                       {filteredGroupedResults.length === 0 && (
+                         <tr>
+                            <td colSpan={5} className="p-16 text-center">
+                               <div className="flex flex-col items-center justify-center space-y-3">
+                                  <div className="w-14 h-14 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center text-gray-400 text-xl">
+                                     <i className="fas fa-filter-circle-xmark"></i>
+                                  </div>
+                                  <h3 className="text-base font-black text-gray-700 dark:text-gray-300">
+                                     কোনো রেজাল্ট পাওয়া যায়নি
+                                  </h3>
+                                  <p className="text-xs text-gray-400 max-w-sm">
+                                     {isResultFilterActive 
+                                       ? 'নির্বাচিত ফিল্টার অনুযায়ী কোনো রেজাল্ট গ্রুপ নেই। অনুগ্রহ করে ফিল্টার পরিবর্তন করুন।'
+                                       : 'বর্তমানে কোনো রেজাল্ট এন্ট্রি করা নেই।'
+                                     }
+                                  </p>
+                                  {isResultFilterActive && (
+                                     <button
+                                       onClick={handleResetResultFilters}
+                                       className="mt-2 px-4 py-2 rounded-xl bg-indigo-600 text-white font-black text-xs hover:bg-indigo-700 transition-all active:scale-95 shadow-md flex items-center gap-1.5"
+                                     >
+                                        <i className="fas fa-rotate-left"></i> সকল ফিল্টার রিসেট করুন
+                                     </button>
+                                  )}
+                               </div>
+                            </td>
+                         </tr>
                        )}
                     </tbody>
                  </table>
