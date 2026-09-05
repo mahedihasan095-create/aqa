@@ -61,6 +61,13 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ students, results, subjects
   const bnToEn = (str: string) => str.toString().replace(/[০-৯]/g, d => "০১২৩৪৫৬৭৮৯".indexOf(d).toString());
   const enToBn = (str: string) => str.toString().replace(/[0-9]/g, d => "০১২৩৪৫৬৭৮৯"[parseInt(d)]);
 
+  const parseNumericRoll = (roll: string | number | undefined | null): number => {
+    if (roll === undefined || roll === null) return 0;
+    const enStr = bnToEn(String(roll)).replace(/[^0-9]/g, '');
+    const num = parseInt(enStr, 10);
+    return isNaN(num) ? 0 : num;
+  };
+
   const [searchType, setSearchType] = useState<'BATCH' | 'INDIVIDUAL'>('INDIVIDUAL');
   const [batchFilter, setBatchFilter] = useState({ class: 'প্রথম', year: '২০২৬', exam: 'বার্ষিক পরীক্ষা' });
   const [batchSortBy, setBatchSortBy] = useState<'RANK' | 'ROLL'>('RANK');
@@ -121,23 +128,47 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ students, results, subjects
       const uniqueRolls = Array.from(new Set(relevantResults.map(r => r.studentRoll)));
       const scores = uniqueRolls.map(roll => {
         const stats = calculateGrandAverage(roll, targetClass, targetYear);
-        return { roll, score: parseFloat(stats.average), hasResult: stats.hasAnnual };
+        return { roll, score: parseFloat(stats.average) || 0, hasResult: stats.hasAnnual };
       });
-      return scores.filter(s => s.hasResult).sort((a, b) => b.score - a.score);
+      return scores.filter(s => s.hasResult).sort((a, b) => {
+        if (b.score !== a.score) {
+          return b.score - a.score;
+        }
+        const rollA = parseNumericRoll(a.roll);
+        const rollB = parseNumericRoll(b.roll);
+        if (rollA !== rollB) {
+          return rollA - rollB;
+        }
+        return String(a.roll).localeCompare(String(b.roll));
+      });
     } else {
-      // For single exam, just use the total marks from the results
-      const scores = relevantResults.map(res => ({
-        roll: res.studentRoll,
-        score: res.totalMarks || 0,
-        hasResult: true
-      }));
-      return scores.sort((a, b) => b.score - a.score);
+      // For single exam, take unique rolls from relevant results
+      const uniqueRolls = Array.from(new Set(relevantResults.map(r => r.studentRoll)));
+      const scores = uniqueRolls.map(roll => {
+        const res = relevantResults.find(r => bnToEn(r.studentRoll).trim() === bnToEn(roll).trim());
+        return {
+          roll,
+          score: res?.totalMarks || 0,
+          hasResult: true
+        };
+      });
+      return scores.sort((a, b) => {
+        if (b.score !== a.score) {
+          return b.score - a.score;
+        }
+        const rollA = parseNumericRoll(a.roll);
+        const rollB = parseNumericRoll(b.roll);
+        if (rollA !== rollB) {
+          return rollA - rollB;
+        }
+        return String(a.roll).localeCompare(String(b.roll));
+      });
     }
   }, [publishedResults, indivSearch, batchFilter, searchType]);
 
   const getRank = (roll: string) => {
-    const searchRoll = bnToEn(roll);
-    const index = classRanking.findIndex(item => bnToEn(item.roll) === searchRoll);
+    const searchRoll = bnToEn(roll).trim();
+    const index = classRanking.findIndex(item => bnToEn(item.roll).trim() === searchRoll);
     return index !== -1 ? index + 1 : '-';
   };
 
@@ -397,13 +428,32 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ students, results, subjects
                   <tbody className="text-gray-800 dark:text-gray-200">
                     {publishedResults.filter(r => r.class === batchFilter.class && r.year === batchFilter.year && r.examName.trim() === batchFilter.exam.trim()).sort((a,b) => {
                       if (batchSortBy === 'ROLL') {
-                        return parseInt(bnToEn(a.studentRoll)) - parseInt(bnToEn(b.studentRoll));
+                        const rollA = parseNumericRoll(a.studentRoll);
+                        const rollB = parseNumericRoll(b.studentRoll);
+                        if (rollA !== rollB) return rollA - rollB;
+                        return String(a.studentRoll).localeCompare(String(b.studentRoll));
                       }
                       
                       if (isAnnualView) {
-                        return parseFloat(calculateGrandAverage(b.studentRoll, batchFilter.class, batchFilter.year).average) - parseFloat(calculateGrandAverage(a.studentRoll, batchFilter.class, batchFilter.year).average);
+                        const avgA = parseFloat(calculateGrandAverage(a.studentRoll, batchFilter.class, batchFilter.year).average) || 0;
+                        const avgB = parseFloat(calculateGrandAverage(b.studentRoll, batchFilter.class, batchFilter.year).average) || 0;
+                        if (avgB !== avgA) {
+                          return avgB - avgA;
+                        }
+                        const rollA = parseNumericRoll(a.studentRoll);
+                        const rollB = parseNumericRoll(b.studentRoll);
+                        if (rollA !== rollB) return rollA - rollB;
+                        return String(a.studentRoll).localeCompare(String(b.studentRoll));
                       }
-                      return (b.totalMarks || 0) - (a.totalMarks || 0);
+                      const marksA = a.totalMarks || 0;
+                      const marksB = b.totalMarks || 0;
+                      if (marksB !== marksA) {
+                        return marksB - marksA;
+                      }
+                      const rollA = parseNumericRoll(a.studentRoll);
+                      const rollB = parseNumericRoll(b.studentRoll);
+                      if (rollA !== rollB) return rollA - rollB;
+                      return String(a.studentRoll).localeCompare(String(b.studentRoll));
                     }).map(res => {
                       const annualStats = isAnnualView ? calculateGrandAverage(res.studentRoll, batchFilter.class, batchFilter.year) : null;
                       
