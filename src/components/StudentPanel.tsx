@@ -1,6 +1,12 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
 import { Student, Result } from '../types';
+import {
+  getExactMark,
+  getExactResultTotal,
+  getVisibleMark,
+  getVisibleResultTotal,
+} from '../utils/marks';
 
 interface StudentPanelProps {
   students: Student[];
@@ -97,16 +103,32 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ students, results, subjects
     const r2 = getSpecificResult(roll, className, year, 'দ্বিতীয় সাময়িক');
     const r3 = getSpecificResult(roll, className, year, 'বার্ষিক পরীক্ষা');
     
-    const t1 = r1?.totalMarks || 0;
-    const t2 = r2?.totalMarks || 0;
-    const t3 = r3?.totalMarks || 0;
+    const t1Visible = getVisibleResultTotal(r1);
+    const t2Visible = getVisibleResultTotal(r2);
+    const t3Visible = getVisibleResultTotal(r3);
+
+    const t1Exact = getExactResultTotal(r1);
+    const t2Exact = getExactResultTotal(r2);
+    const t3Exact = getExactResultTotal(r3);
     
+    const classSubCount = (classSubjectsMap[className] || []).length;
+    const maxResultSubCount = Math.max(
+      r1?.marks?.length || 0,
+      r2?.marks?.length || 0,
+      r3?.marks?.length || 0
+    );
+    const subjectCount = classSubCount || maxResultSubCount;
+    const visibleGrandTotal = t1Visible + t2Visible + t3Visible;
+    const averageOutOf100 = subjectCount > 0 ? (visibleGrandTotal / (3 * subjectCount)).toFixed(2) : '0.00';
+
     return {
-      term1: t1,
-      term2: t2,
-      annual: t3,
-      grandTotal: t1 + t2 + t3,
-      average: ((t1 + t2 + t3) / 3).toFixed(2),
+      term1: t1Visible,
+      term2: t2Visible,
+      annual: t3Visible,
+      grandTotal: visibleGrandTotal,
+      average: (visibleGrandTotal / 3).toFixed(2),
+      averageOutOf100,
+      exactAverage: (t1Exact + t2Exact + t3Exact) / 3,
       hasAnnual: !!r3
     };
   };
@@ -128,10 +150,10 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ students, results, subjects
       const uniqueRolls = Array.from(new Set(relevantResults.map(r => r.studentRoll)));
       const scores = uniqueRolls.map(roll => {
         const stats = calculateGrandAverage(roll, targetClass, targetYear);
-        return { roll, score: parseFloat(stats.average) || 0, hasResult: stats.hasAnnual };
+        return { roll, score: stats.exactAverage, hasResult: stats.hasAnnual };
       });
       return scores.filter(s => s.hasResult).sort((a, b) => {
-        if (b.score !== a.score) {
+        if (Math.abs(b.score - a.score) > 1e-9) {
           return b.score - a.score;
         }
         const rollA = parseNumericRoll(a.roll);
@@ -148,12 +170,12 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ students, results, subjects
         const res = relevantResults.find(r => bnToEn(r.studentRoll).trim() === bnToEn(roll).trim());
         return {
           roll,
-          score: res?.totalMarks || 0,
+          score: getExactResultTotal(res),
           hasResult: true
         };
       });
       return scores.sort((a, b) => {
-        if (b.score !== a.score) {
+        if (Math.abs(b.score - a.score) > 1e-9) {
           return b.score - a.score;
         }
         const rollA = parseNumericRoll(a.roll);
@@ -275,22 +297,26 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ students, results, subjects
                        </tr>
                      </thead>
                      <tbody className="text-gray-800 dark:text-gray-200 text-[10px] md:text-xs">
-                       {getSpecificResult(foundStudent.roll, indivSearch.class, indivSearch.year, indivSearch.exam)?.marks.map(m => (
-                         <tr key={m.subjectName}>
-                           <td className="px-3 py-1.5 font-bold">{m.subjectName}</td>
-                           <td className="px-3 py-1.5 text-center">১০০</td>
-                           <td className="px-3 py-1.5 text-center font-black text-indigo-700 dark:text-indigo-400">{m.marks}</td>
-                           <td className="px-3 py-1.5 text-center font-bold">
-                             {m.marks >= 80 ? 'A+' : m.marks >= 70 ? 'A' : m.marks >= 60 ? 'A-' : m.marks >= 50 ? 'B' : m.marks >= 40 ? 'C' : m.marks >= 33 ? 'D' : 'F'}
-                           </td>
-                         </tr>
-                       ))}
+                       {getSpecificResult(foundStudent.roll, indivSearch.class, indivSearch.year, indivSearch.exam)?.marks.map(m => {
+                         const exactMark = getExactMark(m.marks);
+                         const visibleMark = getVisibleMark(m.marks);
+                         return (
+                           <tr key={m.subjectName}>
+                             <td className="px-3 py-1.5 font-bold">{m.subjectName}</td>
+                             <td className="px-3 py-1.5 text-center">১০০</td>
+                             <td className="px-3 py-1.5 text-center font-black text-indigo-700 dark:text-indigo-400">{visibleMark}</td>
+                             <td className="px-3 py-1.5 text-center font-bold">
+                               {exactMark >= 80 ? 'A+' : exactMark >= 70 ? 'A' : exactMark >= 60 ? 'A-' : exactMark >= 50 ? 'B' : exactMark >= 40 ? 'C' : exactMark >= 33 ? 'D' : 'F'}
+                             </td>
+                           </tr>
+                         );
+                       })}
                      </tbody>
                      <tfoot className="bg-indigo-50 dark:bg-indigo-900/20 font-black text-gray-900 dark:text-gray-100 text-[10px] md:text-xs">
                        <tr>
                          <td colSpan={2} className="px-3 py-2 text-right uppercase tracking-wider">চলতি পরীক্ষার মোট নম্বর:</td>
                          <td className="px-3 py-2 text-center text-sm md:text-lg text-indigo-700 dark:text-indigo-300">
-                           {getSpecificResult(foundStudent.roll, indivSearch.class, indivSearch.year, indivSearch.exam)?.totalMarks}
+                           {getVisibleResultTotal(getSpecificResult(foundStudent.roll, indivSearch.class, indivSearch.year, indivSearch.exam))}
                          </td>
                          <td className="px-3 py-2 text-center">
                            {getSpecificResult(foundStudent.roll, indivSearch.class, indivSearch.year, indivSearch.exam)?.grade}
@@ -416,10 +442,13 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ students, results, subjects
                           <th className="compact-th font-black text-center min-w-[45px]">১ম</th>
                           <th className="compact-th font-black text-center min-w-[45px]">২য়</th>
                           <th className="compact-th font-black text-center min-w-[45px]">বার্ষিক</th>
-                          <th className="compact-th font-black bg-gray-100 dark:bg-gray-700 text-center min-w-[50px]">গড়</th>
+                          <th className="compact-th font-black bg-gray-100 dark:bg-gray-700 text-center min-w-[55px]">গড় (১০০)</th>
                         </>
                       ) : (
-                        <th className="compact-th font-black text-center min-w-[50px]">মোট</th>
+                        <>
+                          <th className="compact-th font-black text-center min-w-[50px]">মোট</th>
+                          <th className="compact-th font-black bg-gray-100 dark:bg-gray-700 text-center min-w-[55px]">গড় (১০০)</th>
+                        </>
                       )}
                       <th className="compact-th text-center min-w-[45px]">গ্রেড</th>
                       <th className="compact-th text-center min-w-[45px]">স্থান</th>
@@ -435,9 +464,9 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ students, results, subjects
                       }
                       
                       if (isAnnualView) {
-                        const avgA = parseFloat(calculateGrandAverage(a.studentRoll, batchFilter.class, batchFilter.year).average) || 0;
-                        const avgB = parseFloat(calculateGrandAverage(b.studentRoll, batchFilter.class, batchFilter.year).average) || 0;
-                        if (avgB !== avgA) {
+                        const avgA = calculateGrandAverage(a.studentRoll, batchFilter.class, batchFilter.year).exactAverage;
+                        const avgB = calculateGrandAverage(b.studentRoll, batchFilter.class, batchFilter.year).exactAverage;
+                        if (Math.abs(avgB - avgA) > 1e-9) {
                           return avgB - avgA;
                         }
                         const rollA = parseNumericRoll(a.studentRoll);
@@ -445,9 +474,9 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ students, results, subjects
                         if (rollA !== rollB) return rollA - rollB;
                         return String(a.studentRoll).localeCompare(String(b.studentRoll));
                       }
-                      const marksA = a.totalMarks || 0;
-                      const marksB = b.totalMarks || 0;
-                      if (marksB !== marksA) {
+                      const marksA = getExactResultTotal(a);
+                      const marksB = getExactResultTotal(b);
+                      if (Math.abs(marksB - marksA) > 1e-9) {
                         return marksB - marksA;
                       }
                       const rollA = parseNumericRoll(a.studentRoll);
@@ -456,25 +485,32 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ students, results, subjects
                       return String(a.studentRoll).localeCompare(String(b.studentRoll));
                     }).map(res => {
                       const annualStats = isAnnualView ? calculateGrandAverage(res.studentRoll, batchFilter.class, batchFilter.year) : null;
+                      const singleSubjectCount = (classSubjectsMap[batchFilter.class] || []).length || res.marks?.length || 0;
+                      const singleVisibleTotal = getVisibleResultTotal(res);
+                      const singleAverageOutOf100 = singleSubjectCount > 0 ? (singleVisibleTotal / singleSubjectCount).toFixed(2) : '0.00';
                       
                       return (
                         <tr key={res.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/20 transition-colors">
                           <td className="compact-td font-black text-indigo-700 dark:text-indigo-400 text-center">{res.studentRoll}</td>
                           <td className="compact-td font-bold text-left">{res.studentName}</td>
                           
-                          {(classSubjectsMap[batchFilter.class] || []).map(sub => (
-                            <td key={sub} className="compact-td font-bold text-center">{res.marks.find(m => m.subjectName === sub)?.marks || '0'}</td>
-                          ))}
+                          {(classSubjectsMap[batchFilter.class] || []).map(sub => {
+                            const subMark = res.marks.find(m => m.subjectName === sub);
+                            return <td key={sub} className="compact-td font-bold text-center">{subMark ? getVisibleMark(subMark.marks) : '0'}</td>;
+                          })}
  
                           {isAnnualView ? (
                             <>
                               <td className="compact-td font-bold text-center">{annualStats?.term1}</td>
                               <td className="compact-td font-bold text-center">{annualStats?.term2}</td>
                               <td className="compact-td font-black text-center">{annualStats?.annual}</td>
-                              <td className="compact-td font-black text-indigo-700 dark:text-indigo-400 bg-indigo-50/30 dark:bg-indigo-900/10 text-center">{annualStats?.average}</td>
+                              <td className="compact-td font-black text-indigo-700 dark:text-indigo-400 bg-indigo-50/30 dark:bg-indigo-900/10 text-center">{annualStats?.averageOutOf100}</td>
                             </>
                           ) : (
-                            <td className="compact-td font-black text-indigo-700 dark:text-indigo-300 text-center">{res.totalMarks}</td>
+                            <>
+                              <td className="compact-td font-black text-indigo-700 dark:text-indigo-300 text-center">{singleVisibleTotal}</td>
+                              <td className="compact-td font-black text-indigo-700 dark:text-indigo-400 bg-indigo-50/30 dark:bg-indigo-900/10 text-center">{singleAverageOutOf100}</td>
+                            </>
                           )}
                           
                           <td className="compact-td font-bold text-center">

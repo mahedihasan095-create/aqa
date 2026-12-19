@@ -75,6 +75,26 @@ const App: React.FC = () => {
     try { localStorage.setItem('academy_results', JSON.stringify(updated)); } catch (e) {}
   };
 
+  const upsertResultsSafe = async (payload: Result[], actionLabel: string) => {
+    if (!supabase) return;
+    const { error } = await supabase.from('results').upsert(payload);
+    if (!error) return;
+
+    const errText = `${error.message || ''} ${error.details || ''}`.toLowerCase();
+    if (error.code === '22P02' || errText.includes('integer')) {
+      // Fallback if the DB totalMarks column is integer: keep exact decimals inside `marks` JSON
+      const fallbackPayload = payload.map(r => ({
+        ...r,
+        totalMarks: Math.floor(Number(r.totalMarks) + 1e-9),
+      }));
+      const { error: retryError } = await supabase.from('results').upsert(fallbackPayload);
+      if (retryError) handleSupabaseError(retryError, actionLabel);
+      return;
+    }
+
+    handleSupabaseError(error, actionLabel);
+  };
+
   const saveSubjects = (updated: Record<string, string[]>) => {
     setSubjects(updated);
     try { localStorage.setItem('academy_subjects', JSON.stringify(updated)); } catch (e) {}
@@ -450,19 +470,13 @@ const App: React.FC = () => {
             }}
             onSaveResult={async (res) => {
               saveResults([...results.filter(r => r.id !== res.id), res]);
-              if (supabase) {
-                const { error } = await supabase.from('results').upsert(res);
-                if (error) handleSupabaseError(error, 'Saving Result');
-              }
+              await upsertResultsSafe([res], 'Saving Result');
               return true;
             }}
             onSaveResults={async (list) => {
               const ids = new Set(list.map(l => l.id));
               saveResults([...results.filter(r => !ids.has(r.id)), ...list]);
-              if (supabase) {
-                const { error } = await supabase.from('results').upsert(list);
-                if (error) handleSupabaseError(error, 'Saving Results Bulk');
-              }
+              await upsertResultsSafe(list, 'Saving Results Bulk');
               return true;
             }}
             onDeleteResult={async (id) => {

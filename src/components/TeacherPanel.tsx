@@ -3,6 +3,14 @@ import React, { useState, useRef, useMemo, useEffect } from 'react';
 import { Student, Result, TeacherSubView, SubjectMarks, Notice } from '../types';
 import * as XLSX from 'xlsx';
 import FinanceManager from './FinanceManager';
+import {
+  formatExactNumber,
+  getVisibleMark,
+  getVisibleResultTotal,
+  parseMarkValue,
+  roundExact,
+  sanitizeDecimalMarkInput,
+} from '../utils/marks';
 
 
 interface TeacherPanelProps {
@@ -400,7 +408,7 @@ const TeacherPanel: React.FC<TeacherPanelProps> = ({
       const student = students.find(s => s.id === r.studentId);
       const marksObj: Record<string, number> = {};
       r.marks.forEach(m => {
-        marksObj[m.subjectName] = m.marks;
+        marksObj[m.subjectName] = getVisibleMark(m.marks);
       });
       return {
         'রোল': student?.roll || r.studentRoll || '',
@@ -409,7 +417,7 @@ const TeacherPanel: React.FC<TeacherPanelProps> = ({
         'পরীক্ষা': r.examName,
         'সাল': r.year,
         ...marksObj,
-        'মোট নম্বর': r.totalMarks,
+        'মোট নম্বর': getVisibleResultTotal(r),
         'গ্রেড': r.grade,
         'অবস্থা': r.isPublished ? 'পাবলিশড' : 'ড্রাফট'
       };
@@ -682,9 +690,9 @@ const TeacherPanel: React.FC<TeacherPanelProps> = ({
       
       const marksList = classSubjects.map(sub => ({ 
         subjectName: sub, 
-        marks: parseInt(bulkMarks[key][sub] || '0') 
+        marks: parseMarkValue(bulkMarks[key]?.[sub]) 
       }));
-      const total = marksList.reduce((acc, curr) => acc + curr.marks, 0);
+      const total = roundExact(marksList.reduce((acc, curr) => acc + curr.marks, 0));
       
       const studentId = student ? student.id : (existingRes ? existingRes.studentId : null);
       
@@ -1032,7 +1040,6 @@ const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 <h2 className="text-2xl font-black text-indigo-900 dark:text-indigo-300 flex items-center gap-3">
                   <i className="fas fa-edit"></i> রেজাল্ট এন্ট্রি প্যানেল
                 </h2>
-                <p className="text-xs text-gray-500 dark:text-gray-300 mt-1 font-bold">শ্রেণী ও পরীক্ষা নির্বাচন করে নম্বর প্রদান করুন</p>
               </div>
               <div className="flex gap-2">
                 <button onClick={downloadResultSampleExcel} className="bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-400 px-4 py-2.5 rounded-xl text-xs font-black flex items-center gap-2 hover:bg-blue-100 transition-colors">
@@ -1073,7 +1080,7 @@ const TeacherPanel: React.FC<TeacherPanelProps> = ({
                   {entryList.map(entry => {
                     const currentMarks = bulkMarks[entry.id] || {};
                     const classSubjects = subjects[entryConfig.class] || [];
-                    const total = classSubjects.reduce((acc, sub) => acc + parseInt(currentMarks[sub] || '0'), 0);
+                    const total = roundExact(classSubjects.reduce((acc, sub) => acc + parseMarkValue(currentMarks[sub]), 0));
                     const grade = calculateGrade(total, classSubjects.length);
                     return (
                       <tr key={entry.id} className="text-gray-800 dark:text-gray-200">
@@ -1087,16 +1094,20 @@ const TeacherPanel: React.FC<TeacherPanelProps> = ({
                         {classSubjects.map(sub => (
                           <td key={sub} className="p-2 text-center">
                             <input 
-                              type="number" 
-                              className="w-16 p-2 text-center bg-gray-50 dark:bg-gray-900 dark:text-white rounded-lg outline-none font-bold text-sm no-spinner" 
-                              value={currentMarks[sub] || ''} 
+                              type="text"
+                              inputMode="decimal"
+                              className="w-20 p-2 text-center bg-gray-50 dark:bg-gray-900 dark:text-white rounded-lg outline-none font-bold text-sm focus:ring-2 focus:ring-indigo-500" 
+                              value={currentMarks[sub] ?? ''} 
                               placeholder="0" 
-                              onChange={e => setBulkMarks(prev => ({ ...prev, [entry.id]: { ...(prev[entry.id] || {}), [sub]: e.target.value } }))} 
+                              onChange={e => {
+                                const sanitized = sanitizeDecimalMarkInput(e.target.value);
+                                setBulkMarks(prev => ({ ...prev, [entry.id]: { ...(prev[entry.id] || {}), [sub]: sanitized } }));
+                              }} 
                             />
                           </td>
                         ))}
                         <td className="p-4 text-center">
-                           <div className="font-black text-lg">{total}</div>
+                           <div className="font-black text-lg">{formatExactNumber(total)}</div>
                            <div className={`text-[10px] font-black px-2 py-0.5 rounded-full inline-block ${grade === 'F' ? 'bg-red-50 text-red-500' : 'bg-green-50 text-green-500'}`}>{grade}</div>
                         </td>
                       </tr>
@@ -1431,7 +1442,7 @@ const TeacherPanel: React.FC<TeacherPanelProps> = ({
                                                 </div>
                                                 <p className="text-sm font-bold text-gray-900 dark:text-gray-100">{res.studentName || 'নামহীন'}</p>
                                                 <p className="text-[10px] text-gray-500 dark:text-gray-400">
-                                                   নম্বর: <span className="font-bold text-gray-700 dark:text-gray-300">{res.totalMarks}</span> | গ্রেড: <span className="font-black text-indigo-600">{res.grade}</span>
+                                                   নম্বর: <span className="font-bold text-gray-700 dark:text-gray-300">{getVisibleResultTotal(res)}</span> | গ্রেড: <span className="font-black text-indigo-600">{res.grade}</span>
                                                 </p>
                                               </div>
                                               <div className="flex gap-1">
