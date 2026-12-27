@@ -63,6 +63,42 @@ const SchoolLogo = ({ size = "w-24 h-24", logo }: { size?: string, logo?: string
   </div>
 );
 
+const GRADE_SCALE = [
+  { range: '৮০-১০০', grade: 'A+', point: '৫.০০' },
+  { range: '৭০-৭৯', grade: 'A', point: '৪.০০' },
+  { range: '৬০-৬৯', grade: 'A-', point: '৩.৫০' },
+  { range: '৫০-৫৯', grade: 'B', point: '৩.০০' },
+  { range: '৪০-৪৯', grade: 'C', point: '২.০০' },
+  { range: '৩৩-৩৯', grade: 'D', point: '১.০০' },
+  { range: '০-৩২', grade: 'F', point: '০.০০' },
+];
+
+const GradePointBox = ({ className = '' }: { className?: string }) => (
+  <div className={`grade-point-box border border-gray-700 dark:border-gray-500 print:border-gray-800 rounded overflow-hidden bg-white dark:bg-gray-900 print:bg-white text-gray-900 dark:text-gray-100 print:text-black ${className}`}>
+    <div className="bg-indigo-900 print:bg-indigo-900 text-white print:text-white text-[8px] font-black text-center py-0.5 px-2 tracking-wide">
+      গ্রেড পয়েন্ট বিবরণী
+    </div>
+    <table className="w-full border-collapse text-[8px] leading-tight">
+      <thead>
+        <tr className="bg-gray-100 dark:bg-gray-800 print:bg-gray-100 text-gray-800 dark:text-gray-200 print:text-black">
+          <th className="border border-gray-400 dark:border-gray-600 print:border-gray-700 px-1.5 py-0.5 font-bold whitespace-nowrap">নম্বর</th>
+          <th className="border border-gray-400 dark:border-gray-600 print:border-gray-700 px-1.5 py-0.5 font-bold whitespace-nowrap">গ্রেড</th>
+          <th className="border border-gray-400 dark:border-gray-600 print:border-gray-700 px-1.5 py-0.5 font-bold whitespace-nowrap">পয়েন্ট</th>
+        </tr>
+      </thead>
+      <tbody>
+        {GRADE_SCALE.map(row => (
+          <tr key={row.grade}>
+            <td className="border border-gray-400 dark:border-gray-600 print:border-gray-700 px-1.5 py-[1px] text-center font-semibold whitespace-nowrap">{row.range}</td>
+            <td className="border border-gray-400 dark:border-gray-600 print:border-gray-700 px-1.5 py-[1px] text-center font-black whitespace-nowrap">{row.grade}</td>
+            <td className="border border-gray-400 dark:border-gray-600 print:border-gray-700 px-1.5 py-[1px] text-center font-semibold whitespace-nowrap">{row.point}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+);
+
 const StudentPanel: React.FC<StudentPanelProps> = ({ students, results, subjects: classSubjectsMap, principalSignature, logo }) => {
   const bnToEn = (str: string) => str.toString().replace(/[০-৯]/g, d => "০১২৩৪৫৬৭৮৯".indexOf(d).toString());
   const enToBn = (str: string) => str.toString().replace(/[0-9]/g, d => "০১২৩৪৫৬৭৮৯"[parseInt(d)]);
@@ -261,13 +297,16 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ students, results, subjects
             getSpecificResult(foundStudent.roll, indivSearch.class, indivSearch.year, indivSearch.exam) ? (
               <div className="bg-white dark:bg-gray-800 p-4 md:p-8 rounded-[40px] shadow-2xl max-w-4xl mx-auto print-area overflow-hidden">
                  <div className="text-center mb-4 pb-4 print:pb-2 print:mb-2 print-header">
-                   <div className="flex flex-col items-center justify-center">
-                     <SchoolLogo size="w-16 h-16 md:w-20 md:h-20 mb-2" logo={logo} />
-                     <h1 className="text-2xl md:text-4xl font-black text-indigo-900 dark:text-indigo-200 leading-tight">আনওয়ারুল কুরআন একাডেমী</h1>
-                     <p className="text-[10px] md:text-xs font-bold text-gray-600 dark:text-gray-300 mt-1">কলাবাড়ী মাহিগঞ্জ, ২৯নং ওয়ার্ড, রংপুর</p>
-                     <div className="inline-block mt-2 bg-indigo-600 text-white px-6 py-1 rounded-full text-[10px] md:text-xs font-bold uppercase tracking-widest">
-                       {indivSearch.exam} মূল্যায়নপত্র - {indivSearch.year}
+                   <div className="relative flex flex-col items-center justify-center sm:min-h-[126px] print:min-h-[126px]">
+                     <div className="flex flex-col items-center justify-center sm:px-[145px] print:px-[145px]">
+                       <SchoolLogo size="w-16 h-16 md:w-20 md:h-20 print:w-16 print:h-16 mb-2" logo={logo} />
+                       <h1 className="text-2xl md:text-4xl print:text-2xl font-black text-indigo-900 dark:text-indigo-200 leading-tight">আনওয়ারুল কুরআন একাডেমী</h1>
+                       <p className="text-[10px] md:text-xs font-bold text-gray-600 dark:text-gray-300 mt-1">কলাবাড়ী মাহিগঞ্জ, ২৯নং ওয়ার্ড, রংপুর</p>
+                       <div className="inline-block mt-2 bg-indigo-600 text-white px-6 py-1 rounded-full text-[10px] md:text-xs font-bold uppercase tracking-widest">
+                         {indivSearch.exam} মূল্যায়নপত্র - {indivSearch.year}
+                       </div>
                      </div>
+                     <GradePointBox className="hidden sm:block print:block sm:absolute print:absolute right-0 top-0" />
                    </div>
                  </div>
                  
@@ -422,11 +461,16 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ students, results, subjects
             </div>
             
             <div className="p-2 md:p-3">
-                  <div className="print-header hidden mb-4 text-center">
-                <SchoolLogo size="w-16 h-16 mx-auto mb-2" logo={logo} />
-                <h1 className="text-xl font-black dark:text-white">আনওয়ারুল কুরআন একাডেমী</h1>
-                <h2 className="text-lg font-bold dark:text-gray-200">{batchFilter.class} - {batchFilter.exam} ({batchFilter.year})</h2>
-                <h3 className="text-sm font-bold uppercase tracking-widest text-gray-400 dark:text-gray-300">শ্রেণী ভিত্তিক মেধা তালিকা</h3>
+              <div className="print-header hidden mb-4 text-center">
+                <div className="relative flex flex-col items-center justify-center min-h-[126px]">
+                  <div className="flex flex-col items-center justify-center px-[145px]">
+                    <SchoolLogo size="w-16 h-16 mx-auto mb-2" logo={logo} />
+                    <h1 className="text-xl font-black dark:text-white">আনওয়ারুল কুরআন একাডেমী</h1>
+                    <h2 className="text-lg font-bold dark:text-gray-200">{batchFilter.class} - {batchFilter.exam} ({batchFilter.year})</h2>
+                    <h3 className="text-sm font-bold uppercase tracking-widest text-gray-400 dark:text-gray-300">শ্রেণী ভিত্তিক মেধা তালিকা</h3>
+                  </div>
+                  <GradePointBox className="absolute right-0 top-0" />
+                </div>
               </div>
               <div className="overflow-x-auto scrollbar-hide">
                 <table className="w-full text-left print-table">
