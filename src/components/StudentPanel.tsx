@@ -100,6 +100,17 @@ const GradePointBox = ({ className = '' }: { className?: string }) => (
 );
 
 const StudentPanel: React.FC<StudentPanelProps> = ({ students, results, subjects: classSubjectsMap, principalSignature, logo }) => {
+  const getGradeFromAverage = (avg: number): string => {
+    const val = avg + 1e-9;
+    if (val >= 80) return 'A+';
+    if (val >= 70) return 'A';
+    if (val >= 60) return 'A-';
+    if (val >= 50) return 'B';
+    if (val >= 40) return 'C';
+    if (val >= 33) return 'D';
+    return 'F';
+  };
+
   const bnToEn = (str: string) => str.toString().replace(/[০-৯]/g, d => "০১২৩৪৫৬৭৮৯".indexOf(d).toString());
   const enToBn = (str: string) => str.toString().replace(/[0-9]/g, d => "০১২৩৪৫৬৭৮৯"[parseInt(d)]);
 
@@ -155,7 +166,9 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ students, results, subjects
     );
     const subjectCount = classSubCount || maxResultSubCount;
     const visibleGrandTotal = t1Visible + t2Visible + t3Visible;
+    const exactGrandTotal = t1Exact + t2Exact + t3Exact;
     const averageOutOf100 = subjectCount > 0 ? (visibleGrandTotal / (3 * subjectCount)).toFixed(2) : '0.00';
+    const exactAverageOutOf100 = subjectCount > 0 ? exactGrandTotal / (3 * subjectCount) : 0;
 
     return {
       term1: t1Visible,
@@ -164,7 +177,8 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ students, results, subjects
       grandTotal: visibleGrandTotal,
       average: (visibleGrandTotal / 3).toFixed(2),
       averageOutOf100,
-      exactAverage: (t1Exact + t2Exact + t3Exact) / 3,
+      annualGrade: getGradeFromAverage(exactAverageOutOf100),
+      exactAverage: exactGrandTotal / 3,
       hasAnnual: !!r3
     };
   };
@@ -558,9 +572,14 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ students, results, subjects
                           )}
                           
                           <td className="compact-td font-bold text-center">
-                          <span className={`px-1 rounded text-[9px] font-black ${res.grade === 'F' ? 'bg-red-50 dark:bg-red-900/30 text-red-500 dark:text-red-400' : 'bg-green-50 dark:bg-green-900/30 text-green-600 dark:text-green-400'}`}>
-                              {res.grade}
-                            </span>
+                          {(() => {
+                            const displayGrade = isAnnualView && annualStats ? annualStats.annualGrade : res.grade;
+                            return (
+                              <span className={`px-1 rounded text-[9px] font-black ${displayGrade === 'F' ? 'bg-red-50 dark:bg-red-900/30 text-red-500 dark:text-red-400' : 'bg-green-50 dark:bg-green-900/30 text-green-600 dark:text-green-400'}`}>
+                                {displayGrade}
+                              </span>
+                            );
+                          })()}
                           </td>
                           <td className="compact-td font-black text-amber-600 text-center">#{getRank(res.studentRoll)}</td>
                         </tr>
