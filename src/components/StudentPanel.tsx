@@ -287,6 +287,41 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ students, results, subjects
 
   const isAnnualView = (searchType === 'BATCH' ? batchFilter.exam : indivSearch.exam) === 'বার্ষিক পরীক্ষা';
 
+  const sortedBatchResults = useMemo(() => {
+    return publishedResults
+      .filter(r => r.class === batchFilter.class && r.year === batchFilter.year && r.examName.trim() === batchFilter.exam.trim())
+      .sort((a, b) => {
+        if (batchSortBy === 'ROLL') {
+          const rollA = parseNumericRoll(a.studentRoll);
+          const rollB = parseNumericRoll(b.studentRoll);
+          if (rollA !== rollB) return rollA - rollB;
+          return String(a.studentRoll).localeCompare(String(b.studentRoll));
+        }
+
+        if (isAnnualView) {
+          const avgA = calculateGrandAverage(a.studentRoll, batchFilter.class, batchFilter.year).exactAverage;
+          const avgB = calculateGrandAverage(b.studentRoll, batchFilter.class, batchFilter.year).exactAverage;
+          if (Math.abs(avgB - avgA) > 1e-9) {
+            return avgB - avgA;
+          }
+          const rollA = parseNumericRoll(a.studentRoll);
+          const rollB = parseNumericRoll(b.studentRoll);
+          if (rollA !== rollB) return rollA - rollB;
+          return String(a.studentRoll).localeCompare(String(b.studentRoll));
+        }
+
+        const marksA = getExactResultTotal(a);
+        const marksB = getExactResultTotal(b);
+        if (Math.abs(marksB - marksA) > 1e-9) {
+          return marksB - marksA;
+        }
+        const rollA = parseNumericRoll(a.studentRoll);
+        const rollB = parseNumericRoll(b.studentRoll);
+        if (rollA !== rollB) return rollA - rollB;
+        return String(a.studentRoll).localeCompare(String(b.studentRoll));
+      });
+  }, [publishedResults, batchFilter, batchSortBy, isAnnualView, classSubjectsMap]);
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap gap-2 no-print">
@@ -340,43 +375,107 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ students, results, subjects
                  </div>
                  
                  <div className="overflow-x-auto mb-4">
-                   <table className="w-full text-left print-table">
-                     <thead className="bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 text-[10px] md:text-xs">
-                       <tr>
-                         <th className="px-3 py-2">বিষয়ের নাম</th>
-                         <th className="px-3 py-2 text-center">পূর্ণমান</th>
-                         <th className="px-3 py-2 text-center">প্রাপ্ত নম্বর</th>
-                         <th className="px-3 py-2 text-center">গ্রেড</th>
-                       </tr>
-                     </thead>
-                     <tbody className="text-gray-800 dark:text-gray-200 text-[10px] md:text-xs">
-                       {getSpecificResult(foundStudent.roll, indivSearch.class, indivSearch.year, indivSearch.exam)?.marks.map(m => {
-                         const exactMark = getExactMark(m.marks);
-                         const visibleMark = getVisibleMark(m.marks);
-                         return (
-                           <tr key={m.subjectName}>
-                             <td className="px-3 py-1.5 font-bold">{m.subjectName}</td>
-                             <td className="px-3 py-1.5 text-center">১০০</td>
-                             <td className="px-3 py-1.5 text-center font-black text-indigo-700 dark:text-indigo-400">{visibleMark}</td>
-                             <td className="px-3 py-1.5 text-center font-bold">
-                               {exactMark >= 80 ? 'A+' : exactMark >= 70 ? 'A' : exactMark >= 60 ? 'A-' : exactMark >= 50 ? 'B' : exactMark >= 40 ? 'C' : exactMark >= 33 ? 'D' : 'F'}
-                             </td>
+                   {isAnnualView ? (() => {
+                     const r1 = getSpecificResult(foundStudent.roll, indivSearch.class, indivSearch.year, 'প্রথম সাময়িক');
+                     const r2 = getSpecificResult(foundStudent.roll, indivSearch.class, indivSearch.year, 'দ্বিতীয় সাময়িক');
+                     const r3 = getSpecificResult(foundStudent.roll, indivSearch.class, indivSearch.year, 'বার্ষিক পরীক্ষা');
+                     const annualStats = calculateGrandAverage(foundStudent.roll, indivSearch.class, indivSearch.year);
+                     const subjectOrder = Array.from(new Set([
+                       ...(classSubjectsMap[indivSearch.class] || []),
+                       ...(r1?.marks.map(m => m.subjectName) || []),
+                       ...(r2?.marks.map(m => m.subjectName) || []),
+                       ...(r3?.marks.map(m => m.subjectName) || []),
+                     ]));
+                     const findMark = (res: Result | undefined, subName: string) =>
+                       res?.marks.find(m => m.subjectName === subName)?.marks;
+
+                     return (
+                       <table className="w-full text-left print-table">
+                         <thead className="bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 text-[10px] md:text-xs">
+                           <tr>
+                             <th className="px-3 py-2">বিষয়ের নাম</th>
+                             <th className="px-2 py-2 text-center">পূর্ণমান</th>
+                             <th className="px-2 py-2 text-center">১ম সাময়িক</th>
+                             <th className="px-2 py-2 text-center">২য় সাময়িক</th>
+                             <th className="px-2 py-2 text-center">বার্ষিক</th>
+                             <th className="px-2 py-2 text-center">গড়</th>
+                             <th className="px-2 py-2 text-center">গ্রেড</th>
                            </tr>
-                         );
-                       })}
-                     </tbody>
-                     <tfoot className="bg-indigo-50 dark:bg-indigo-900/20 font-black text-gray-900 dark:text-gray-100 text-[10px] md:text-xs">
-                       <tr>
-                         <td colSpan={2} className="px-3 py-2 text-right uppercase tracking-wider">চলতি পরীক্ষার মোট নম্বর:</td>
-                         <td className="px-3 py-2 text-center text-sm md:text-lg text-indigo-700 dark:text-indigo-300">
-                           {getVisibleResultTotal(getSpecificResult(foundStudent.roll, indivSearch.class, indivSearch.year, indivSearch.exam))}
-                         </td>
-                         <td className="px-3 py-2 text-center">
-                           {getSpecificResult(foundStudent.roll, indivSearch.class, indivSearch.year, indivSearch.exam)?.grade}
-                         </td>
-                       </tr>
-                     </tfoot>
-                   </table>
+                         </thead>
+                         <tbody className="text-gray-800 dark:text-gray-200 text-[10px] md:text-xs">
+                           {subjectOrder.map(subName => {
+                             const m1Vis = getVisibleMark(findMark(r1, subName));
+                             const m2Vis = getVisibleMark(findMark(r2, subName));
+                             const m3Vis = getVisibleMark(findMark(r3, subName));
+                             const m1Exact = getExactMark(findMark(r1, subName));
+                             const m2Exact = getExactMark(findMark(r2, subName));
+                             const m3Exact = getExactMark(findMark(r3, subName));
+                             const avgVis = ((m1Vis + m2Vis + m3Vis) / 3).toFixed(2);
+                             const avgExact = (m1Exact + m2Exact + m3Exact) / 3;
+                             return (
+                               <tr key={subName}>
+                                 <td className="px-3 py-1.5 font-bold">{subName}</td>
+                                 <td className="px-2 py-1.5 text-center">১০০</td>
+                                 <td className="px-2 py-1.5 text-center font-semibold">{m1Vis}</td>
+                                 <td className="px-2 py-1.5 text-center font-semibold">{m2Vis}</td>
+                                 <td className="px-2 py-1.5 text-center font-black text-indigo-700 dark:text-indigo-400">{m3Vis}</td>
+                                 <td className="px-2 py-1.5 text-center font-bold">{avgVis}</td>
+                                 <td className="px-2 py-1.5 text-center font-bold">{getGradeFromAverage(avgExact)}</td>
+                               </tr>
+                             );
+                           })}
+                         </tbody>
+                         <tfoot className="bg-indigo-50 dark:bg-indigo-900/20 font-black text-gray-900 dark:text-gray-100 text-[10px] md:text-xs">
+                           <tr>
+                             <td colSpan={2} className="px-3 py-2 text-right uppercase tracking-wider">মোট নম্বর ও চূড়ান্ত গড়:</td>
+                             <td className="px-2 py-2 text-center">{annualStats.term1}</td>
+                             <td className="px-2 py-2 text-center">{annualStats.term2}</td>
+                             <td className="px-2 py-2 text-center text-indigo-700 dark:text-indigo-300">{annualStats.annual}</td>
+                             <td className="px-2 py-2 text-center text-green-700 dark:text-green-300">{annualStats.averageOutOf100}</td>
+                             <td className="px-2 py-2 text-center">{annualStats.annualGrade}</td>
+                           </tr>
+                         </tfoot>
+                       </table>
+                     );
+                   })() : (
+                     <table className="w-full text-left print-table">
+                       <thead className="bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 text-[10px] md:text-xs">
+                         <tr>
+                           <th className="px-3 py-2">বিষয়ের নাম</th>
+                           <th className="px-3 py-2 text-center">পূর্ণমান</th>
+                           <th className="px-3 py-2 text-center">প্রাপ্ত নম্বর</th>
+                           <th className="px-3 py-2 text-center">গ্রেড</th>
+                         </tr>
+                       </thead>
+                       <tbody className="text-gray-800 dark:text-gray-200 text-[10px] md:text-xs">
+                         {getSpecificResult(foundStudent.roll, indivSearch.class, indivSearch.year, indivSearch.exam)?.marks.map(m => {
+                           const exactMark = getExactMark(m.marks);
+                           const visibleMark = getVisibleMark(m.marks);
+                           return (
+                             <tr key={m.subjectName}>
+                               <td className="px-3 py-1.5 font-bold">{m.subjectName}</td>
+                               <td className="px-3 py-1.5 text-center">১০০</td>
+                               <td className="px-3 py-1.5 text-center font-black text-indigo-700 dark:text-indigo-400">{visibleMark}</td>
+                               <td className="px-3 py-1.5 text-center font-bold">
+                                 {exactMark >= 80 ? 'A+' : exactMark >= 70 ? 'A' : exactMark >= 60 ? 'A-' : exactMark >= 50 ? 'B' : exactMark >= 40 ? 'C' : exactMark >= 33 ? 'D' : 'F'}
+                               </td>
+                             </tr>
+                           );
+                         })}
+                       </tbody>
+                       <tfoot className="bg-indigo-50 dark:bg-indigo-900/20 font-black text-gray-900 dark:text-gray-100 text-[10px] md:text-xs">
+                         <tr>
+                           <td colSpan={2} className="px-3 py-2 text-right uppercase tracking-wider">চলতি পরীক্ষার মোট নম্বর:</td>
+                           <td className="px-3 py-2 text-center text-sm md:text-lg text-indigo-700 dark:text-indigo-300">
+                             {getVisibleResultTotal(getSpecificResult(foundStudent.roll, indivSearch.class, indivSearch.year, indivSearch.exam))}
+                           </td>
+                           <td className="px-3 py-2 text-center">
+                             {getSpecificResult(foundStudent.roll, indivSearch.class, indivSearch.year, indivSearch.exam)?.grade}
+                           </td>
+                         </tr>
+                       </tfoot>
+                     </table>
+                   )}
                  </div>
 
                  {isAnnualView && (
@@ -385,17 +484,20 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ students, results, subjects
                        <i className="fas fa-chart-line"></i> বার্ষিক সমন্বিত ফলাফল (৩ পরীক্ষা)
                      </h3>
                      <div className="grid grid-cols-4 gap-2">
-                       {[
-                         { label: '১ম সাময়িক', value: calculateGrandAverage(foundStudent.roll, indivSearch.class, indivSearch.year).term1, color: 'indigo' },
-                         { label: '২য় সাময়িক', value: calculateGrandAverage(foundStudent.roll, indivSearch.class, indivSearch.year).term2, color: 'blue' },
-                         { label: 'বার্ষিক', value: calculateGrandAverage(foundStudent.roll, indivSearch.class, indivSearch.year).annual, color: 'purple' },
-                         { label: 'চূড়ান্ত গড়', value: calculateGrandAverage(foundStudent.roll, indivSearch.class, indivSearch.year).average, color: 'green', isAvg: true }
-                       ].map((item, idx) => (
-                         <div key={idx} className={`p-2 bg-${item.color}-50 dark:bg-${item.color}-900/20 rounded-xl text-center shadow-sm`}>
-                            <span className={`text-[8px] font-black text-${item.color}-600 dark:text-${item.color}-400 block uppercase`}>{item.label}</span>
-                            <span className={`font-black ${item.isAvg ? 'text-sm md:text-lg' : 'text-xs md:text-sm'} text-${item.color}-700 dark:text-${item.color}-300`}>{item.value}</span>
-                         </div>
-                       ))}
+                       {(() => {
+                         const annualStats = calculateGrandAverage(foundStudent.roll, indivSearch.class, indivSearch.year);
+                         return [
+                           { label: '১ম সাময়িক', value: annualStats.term1, color: 'indigo' },
+                           { label: '২য় সাময়িক', value: annualStats.term2, color: 'blue' },
+                           { label: 'বার্ষিক', value: annualStats.annual, color: 'purple' },
+                           { label: 'চূড়ান্ত গড় (১০০)', value: annualStats.averageOutOf100, color: 'green', isAvg: true }
+                         ].map((item, idx) => (
+                           <div key={idx} className={`p-2 bg-${item.color}-50 dark:bg-${item.color}-900/20 rounded-xl text-center shadow-sm`}>
+                              <span className={`text-[8px] font-black text-${item.color}-600 dark:text-${item.color}-400 block uppercase`}>{item.label}</span>
+                              <span className={`font-black ${item.isAvg ? 'text-sm md:text-lg' : 'text-xs md:text-sm'} text-${item.color}-700 dark:text-${item.color}-300`}>{item.value}</span>
+                           </div>
+                         ));
+                       })()}
                      </div>
                    </div>
                  )}
@@ -513,35 +615,7 @@ const StudentPanel: React.FC<StudentPanelProps> = ({ students, results, subjects
                     </tr>
                   </thead>
                   <tbody className="text-gray-800 dark:text-gray-200">
-                    {publishedResults.filter(r => r.class === batchFilter.class && r.year === batchFilter.year && r.examName.trim() === batchFilter.exam.trim()).sort((a,b) => {
-                      if (batchSortBy === 'ROLL') {
-                        const rollA = parseNumericRoll(a.studentRoll);
-                        const rollB = parseNumericRoll(b.studentRoll);
-                        if (rollA !== rollB) return rollA - rollB;
-                        return String(a.studentRoll).localeCompare(String(b.studentRoll));
-                      }
-                      
-                      if (isAnnualView) {
-                        const avgA = calculateGrandAverage(a.studentRoll, batchFilter.class, batchFilter.year).exactAverage;
-                        const avgB = calculateGrandAverage(b.studentRoll, batchFilter.class, batchFilter.year).exactAverage;
-                        if (Math.abs(avgB - avgA) > 1e-9) {
-                          return avgB - avgA;
-                        }
-                        const rollA = parseNumericRoll(a.studentRoll);
-                        const rollB = parseNumericRoll(b.studentRoll);
-                        if (rollA !== rollB) return rollA - rollB;
-                        return String(a.studentRoll).localeCompare(String(b.studentRoll));
-                      }
-                      const marksA = getExactResultTotal(a);
-                      const marksB = getExactResultTotal(b);
-                      if (Math.abs(marksB - marksA) > 1e-9) {
-                        return marksB - marksA;
-                      }
-                      const rollA = parseNumericRoll(a.studentRoll);
-                      const rollB = parseNumericRoll(b.studentRoll);
-                      if (rollA !== rollB) return rollA - rollB;
-                      return String(a.studentRoll).localeCompare(String(b.studentRoll));
-                    }).map(res => {
+                    {sortedBatchResults.map(res => {
                       const annualStats = isAnnualView ? calculateGrandAverage(res.studentRoll, batchFilter.class, batchFilter.year) : null;
                       const singleSubjectCount = (classSubjectsMap[batchFilter.class] || []).length || res.marks?.length || 0;
                       const singleVisibleTotal = getVisibleResultTotal(res);
